@@ -324,3 +324,48 @@ def test_undo_never_moves_locked_seat_or_restores_into_failed_zone() -> None:
     assert (by_id["G1"].table_id, by_id["G1"].seat_number) == ("T1", 2)
     # Warmth guest G2 was NOT restored into failed Zone A (T1) — stayed warm on T2!
     assert by_id["G2"].table_id == "T2"
+
+
+def test_stage1_respects_accessible_seats_taken_by_locked_guests() -> None:
+    """Stage 1 must not send an accessible-needing block to a table whose accessible seats are held by locked guests."""
+    tables = [
+        # T1 is warm (Zone B) so Stage 1 warmth objective strongly prefers T1,
+        # but its only accessible seat (Seat 1) is occupied by locked non-accessible G1.
+        Table(id="T1", name="T1 (Warm B)", heater_zone="B", accessible_seat_count=1, capacity=4),
+        # T2 is cold (Courtyard) with Seat 1 free and accessible.
+        Table(id="T2", name="T2 (Cold)", heater_zone="none", accessible_seat_count=1, capacity=4),
+    ]
+    guests = [
+        Guest(
+            id="G1",
+            name="Locked Non-Accessible in Seat 1",
+            family_id="F1",
+            needs_warmth=False,
+            needs_accessible_seat=False,
+            state="SEATED",
+            table_id="T1",
+            seat_number=1,
+            block_id="F1#1",
+        ),
+        Guest(
+            id="G2",
+            name="Incoming Accessible Elder",
+            family_id="F2",
+            needs_warmth=True,
+            needs_accessible_seat=True,
+            state="ASSIGNED",
+        ),
+    ]
+    res = solve_seating(
+        EventInput(tables=tables, guests=guests, heater_zones_working={"A": True, "B": True}),
+        mode="repair",
+        budget_seconds=10.0,
+    )
+    assert res.accepted is True
+    assert res.overall_status in ("OPTIMAL", "FEASIBLE")
+    assert res.validation is not None and res.validation.is_valid is True
+    by_id = {g.id: g for g in res.guests}
+    # Locked G1 stayed in T1 Seat 1
+    assert (by_id["G1"].table_id, by_id["G1"].seat_number) == ("T1", 1)
+    # Accessible G2 was placed on T2 (not T1, whose accessible seat was locked by G1)
+    assert (by_id["G2"].table_id, by_id["G2"].seat_number) == ("T2", 1)

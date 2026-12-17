@@ -725,11 +725,40 @@ def solve_seating(
         for t in range(num_tables):
             model.Add(x[b1, t] + x[b2, t] <= 1)
 
-    for t in range(num_tables):
-        model.Add(
-            sum(blocks[b].accessible_demand * x[b, t] for b in range(num_blocks))
-            <= tables[t].accessible_seat_count
-        )
+    # Per table, limit incoming accessible demand to accessible seats still free after locks
+    for t_idx, table in enumerate(tables):
+        locked_acc_seats_taken = {
+            g.seat_number
+            for g in guests
+            if g.is_active
+            and g.is_locked
+            and g.table_id == table.id
+            and g.seat_number is not None
+            and 1 <= g.seat_number <= table.accessible_seat_count
+        }
+        free_acc_after_locks = max(0, table.accessible_seat_count - len(locked_acc_seats_taken))
+
+        incoming_terms = []
+        for b_idx, block in enumerate(blocks):
+            if block.accessible_demand <= 0:
+                continue
+            if block.fixed_table_id == table.id:
+                kept_locked_acc = sum(
+                    1
+                    for gi in block.guest_indices
+                    if guests[gi].is_locked
+                    and guests[gi].needs_accessible_seat
+                    and guests[gi].table_id == table.id
+                    and guests[gi].seat_number is not None
+                    and 1 <= guests[gi].seat_number <= table.accessible_seat_count
+                )
+                incoming = max(0, block.accessible_demand - kept_locked_acc)
+            else:
+                incoming = block.accessible_demand
+            if incoming > 0:
+                incoming_terms.append(incoming * x[b_idx, t_idx])
+
+        model.Add((sum(incoming_terms) if incoming_terms else 0) <= free_acc_after_locks)
 
     for b_idx, block in enumerate(blocks):
         if block.fixed_table_id is not None:
