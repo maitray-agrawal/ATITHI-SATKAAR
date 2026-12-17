@@ -12,7 +12,12 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from atithi_solver import EventInput, generate_seeded_dataset, solve_seating  # noqa: E402
+from atithi_solver import (  # noqa: E402
+    EventInput,
+    generate_seeded_dataset,
+    load_solved_demo_fixture,
+    solve_seating,
+)
 
 
 def run_benchmark(num_guests: int, runs: int = 5) -> None:
@@ -82,6 +87,11 @@ def run_benchmark(num_guests: int, runs: int = 5) -> None:
 def main() -> None:
     print("ATITHI-SATKAAR Pure Python OR-Tools Solver Benchmark (42 tables x 10 seats = 420 seats)")
     print("=" * 92)
+    fixture_event, fixture_res = load_solved_demo_fixture()
+    print(
+        f"Saved Demo Fixture (N=400): status={fixture_res.overall_status} "
+        f"initial_time={fixture_res.total_duration_ms:.1f}ms cold_warmth={fixture_res.metrics.cold_warmth_guests if fixture_res.metrics else 0}"
+    )
     for n in (100, 200, 400):
         run_benchmark(num_guests=n, runs=5)
 

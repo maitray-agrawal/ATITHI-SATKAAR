@@ -20,6 +20,9 @@ Wedding hospitality planners and reception check-in leads who need to:
 - Repair disruptions in seconds while pinning `CHECKED_IN` / `SEATED` guests and minimizing existing guests moved.
 - Dry-run late family additions (*Cost of a Yes*) before committing, with `Approve`, `Reject`, and lock-respecting `Undo`.
 
+### Canonical Seeded Demo Fixture
+Both `POST /api/demo/seed` and the 400-guest comparison/repair benchmarks use a saved pre-solved 400-guest, 42-table plan fixture ([demo_plan_400.json](backend/atithi_solver/fixtures/demo_plan_400.json), generated from `atithi_solver.generate_seeded_dataset(400, 40, 2026)` with 7 Zone A tables, 7 Zone B tables, 28 courtyard tables, and 40 warmth-needing guests). Using one saved baseline ensures deterministic, sub-second demo seeding and repeatable benchmark comparisons.
+
 ---
 
 ## 2. Demo & Judge Login
@@ -49,17 +52,17 @@ flowchart LR
 - **AWS Amplify Hosting** ([amplify.yml](amplify.yml)): Builds and hosts the React + TypeScript + Vite single-screen console (`frontend/`).
 - **Amazon Cognito** ([infra/template.yaml](infra/template.yaml)): User Pool and App Client issuing RS256 JWTs whose `sub` claim sets event `owner_id`.
 - **Amazon API Gateway HTTP API** ([infra/template.yaml](infra/template.yaml)): Enforces the Cognito JWT authorizer on `/api/{proxy+}`, keeps `/health`, `/api/health`, and `/api/auth/judge-demo` open, applies route throttling (`burst=50`, `rate=25`), explicit CORS, and JSON access logging.
-- **AWS Lambda Container Image + ECR** ([backend/Dockerfile](backend/Dockerfile)): `public.ecr.aws/lambda/python:3.12` running FastAPI + OR-Tools CP-SAT via `Mangum`, configured with `2048 MB` memory, `29 s` timeout, and `ReservedConcurrentExecutions: 10`.
-- **Amazon DynamoDB** ([backend/app/storage.py](backend/app/storage.py)): Single table (`PK`, `SK`, `PAY_PER_REQUEST` + PITR) storing `CURRENT` state, immutable `VERSION#` snapshots, and `IDEMP#` keys with conditional writes on `current_version` and `owner_id`.
-- **Amazon CloudWatch & AWS SAM** ([infra/template.yaml](infra/template.yaml)): Structured JSON logs (omitting guest PII) and CloudWatch Dashboard, packaged via AWS SAM.
+- **AWS Lambda Container Image + ECR** ([backend/Dockerfile](backend/Dockerfile)): Defined in IaC (`public.ecr.aws/lambda/python:3.12` copying `app` and `atithi_solver`, `2048 MB` memory, `29 s` timeout).
+- **Amazon DynamoDB** ([backend/app/storage.py](backend/app/storage.py)): Single table (`PK`, `SK`, `PAY_PER_REQUEST` + PITR) storing `CURRENT` state, immutable `VERSION#` snapshots, and `IDEMP#` keys with conditional writes on `current_version` and `owner_id` (every 400-guest version item fits under DynamoDB's 400 KB limit).
+- **Amazon CloudWatch & AWS SAM** ([infra/template.yaml](infra/template.yaml)): Structured JSON logs (omitting guest PII), CloudWatch Dashboard, deploy-time `CorsAllowOrigin` parameter, and Cognito demo user parameters (`JudgeDemoUsername`, `JudgeDemoPassword` — never falling back to HS256 in `cognito` mode).
 
 ---
 
 ## 4. Measured Results (Verified Locally)
 
 ### Automated Test Suites
-- **Backend (`pytest -v`):** **32 passed** in `254.39s` across pure OR solver tests, FastAPI integration tests, DynamoDB `(PK, SK)` conditional-write stub tests, optimisation workflow tests, and security tests (`401` no/expired token, `403` cross-owner & non-synthetic judge, `422`/`413` oversized input, `409` concurrent approval & duplicate `Idempotency-Key`, zero guest details in logs).
-- **Frontend (`vitest` + `tsc -b && vite build`):** **2 passed** (`domain.test.ts`); production Vite bundle built (`dist/assets/index-vtUhLhU7.js` `169.56 kB`, `index-DKV2Q7Ru.css` `8.41 kB`).
+- **Backend (`pytest -v`):** **36 passed** in `497.88s` across pure OR solver tests, FastAPI integration tests, DynamoDB `(PK, SK)` conditional-write & `< 400 KB` (`216,449` bytes) item-size tests, optimisation workflow tests, and security tests (`401` no/expired token, `403` cross-owner & non-synthetic judge, `503`/`500` Cognito fail-closed check, `422`/`413` oversized input, `409` concurrent approval, duplicate `Idempotency-Key`, and stale `expected_version` check-in/unlock, zero guest details in logs).
+- **Frontend (`vitest` + `tsc -b && vite build`):** **2 passed** (`domain.test.ts`); production Vite bundle built (`dist/assets/index-BSx75mtq.js` `169.68 kB`, `index-DKV2Q7Ru.css` `8.41 kB`).
 
 ### 5-Run Scale Benchmark (`backend/benchmarks/benchmark_solver.py`, 42 tables × 10 seats)
 *(Peak memory measured via Python `tracemalloc` traced heap; native OR-Tools C++ allocations sit outside `tracemalloc`.)*

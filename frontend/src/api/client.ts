@@ -169,11 +169,15 @@ export const api = {
   updateGuestState(
     session: AuthSession,
     guestId: string,
-    state: GuestState
+    state: GuestState,
+    expectedVersion?: number
   ): Promise<EventState> {
     return requestJson<EventState>(`/api/guests/${guestId}/state`, session, {
       method: "PATCH",
-      body: JSON.stringify({ state }),
+      body: JSON.stringify({
+        state,
+        expected_version: expectedVersion ?? null,
+      }),
     });
   },
   cancelGuest(
@@ -198,11 +202,15 @@ export const api = {
   unlockSingleGuest(
     session: AuthSession,
     guestId: string,
-    reason: string
+    reason: string,
+    expectedVersion?: number
   ): Promise<EventState> {
     return requestJson<EventState>(`/api/guests/${guestId}/unlock`, session, {
       method: "POST",
-      body: JSON.stringify({ reason }),
+      body: JSON.stringify({
+        reason,
+        expected_version: expectedVersion ?? null,
+      }),
     });
   },
 };

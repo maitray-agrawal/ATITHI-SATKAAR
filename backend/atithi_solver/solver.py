@@ -359,13 +359,16 @@ def _stage2_seat_matching(
         taken_seats: set[int] = set()
         kept_seat_for_guest: dict[int, int] = {}
 
-        staying_candidates = [
-            idx
-            for idx in g_indices
-            if guests[idx].table_id == table.id
-            and guests[idx].seat_number is not None
-            and 1 <= guests[idx].seat_number <= table.capacity
-        ]
+        staying_candidates = sorted(
+            [
+                idx
+                for idx in g_indices
+                if guests[idx].table_id == table.id
+                and guests[idx].seat_number is not None
+                and 1 <= guests[idx].seat_number <= table.capacity
+            ],
+            key=lambda idx: (0 if guests[idx].is_locked else 1, idx),
+        )
 
         staying_non_acc_in_acc: list[int] = []
         for idx in staying_candidates:
@@ -373,7 +376,11 @@ def _stage2_seat_matching(
             assert prev_seat is not None
             if prev_seat in taken_seats:
                 continue
-            if updated[idx].needs_accessible_seat:
+            if updated[idx].is_locked:
+                # Locked guests keep their exact seat unconditionally
+                taken_seats.add(prev_seat)
+                kept_seat_for_guest[idx] = prev_seat
+            elif updated[idx].needs_accessible_seat:
                 if prev_seat in acc_seats:
                     taken_seats.add(prev_seat)
                     kept_seat_for_guest[idx] = prev_seat
@@ -1467,15 +1474,32 @@ def undo_to_target_respecting_locks(
         for dg in direct_guests
     ]
 
+    tables_by_id = {t.id: t for t in current_event.tables}
+    has_working_warm_table = any(
+        t.is_warm(current_event.heater_zones_working) for t in current_event.tables
+    )
+
     direct_val = validate_seat_plan(aligned_prev, direct_guests, current_event.tables)
-    # Also ensure all current locked guests still have their current table/seat
+    # Never move a locked guest's table OR seat, and never restore warmth guests into a failed zone
     new_locks_ok = direct_val.is_valid and all(
-        dg.table_id == current_by_id[dg.id].table_id
+        (dg.table_id, dg.seat_number)
+        == (current_by_id[dg.id].table_id, current_by_id[dg.id].seat_number)
         for dg in direct_guests
         if dg.id in current_by_id and current_by_id[dg.id].is_locked
     )
+    warmth_safe = not (
+        has_working_warm_table
+        and any(
+            dg.is_active
+            and dg.needs_warmth
+            and dg.table_id in tables_by_id
+            and not tables_by_id[dg.table_id].is_warm(current_event.heater_zones_working)
+            and not (dg.id in current_by_id and current_by_id[dg.id].is_locked)
+            for dg in direct_guests
+        )
+    )
 
-    if new_locks_ok:
+    if new_locks_ok and warmth_safe:
         cold, prefs = _count_cold_warmth_and_prefs(
             direct_guests, current_event.tables, current_event.heater_zones_working
         )
@@ -1556,5 +1580,21 @@ def undo_to_target_respecting_locks(
             ),
             True,
         )
+    # Verify locked guests did not change table or seat during repair
+    for g in repaired.guests:
+        cg = current_by_id.get(g.id)
+        if cg is not None and cg.is_locked and (g.table_id, g.seat_number) != (cg.table_id, cg.seat_number):
+            return (
+                _rejected_result(
+                    mode="repair",
+                    overall_status="INFEASIBLE",
+                    start_ts=start_ts,
+                    budget_seconds=budget_seconds,
+                    stages=repaired.stages,
+                    guests=current_event.guests,
+                    diagnostics=[f"Locked guest {g.id} seat could not be preserved during undo."],
+                ),
+                True,
+            )
     return repaired, True
 

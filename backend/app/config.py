@@ -1,7 +1,16 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import dataclass
+
+
+def _resolve_jwt_secret() -> str:
+    auth_mode = os.getenv("AUTH_MODE", "jwt")
+    env_secret = os.getenv("JWT_SECRET", "").strip()
+    if auth_mode == "cognito":
+        return ""
+    return env_secret or secrets.token_urlsafe(32)
 
 
 @dataclass(frozen=True)
@@ -20,10 +29,7 @@ class Settings:
     dynamodb_endpoint_url: str | None = os.getenv("DYNAMODB_ENDPOINT_URL") or None
     aws_region: str = os.getenv("AWS_REGION", "ap-south-1")
     auth_mode: str = os.getenv("AUTH_MODE", "jwt")  # "jwt" | "cognito"
-    jwt_secret: str = os.getenv(
-        "JWT_SECRET",
-        "atithi-satkaar-dev-signing-secret-32bytes-minimum",
-    )
+    jwt_secret: str = _resolve_jwt_secret()
     cognito_user_pool_id: str = os.getenv("COGNITO_USER_POOL_ID", "")
     cognito_app_client_id: str = os.getenv("COGNITO_APP_CLIENT_ID", "")
     cognito_judge_username: str = os.getenv("COGNITO_JUDGE_USERNAME", "")

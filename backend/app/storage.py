@@ -45,7 +45,13 @@ class StateStore(Protocol):
         is_judge_demo: bool = False,
     ) -> EventState: ...
 
-    def save_state(self, state: EventState, caller_owner_id: str) -> EventState: ...
+    def save_state(
+        self,
+        state: EventState,
+        caller_owner_id: str,
+        *,
+        expected_version: int | None = None,
+    ) -> EventState: ...
 
     def commit_version(
         self,
@@ -132,7 +138,13 @@ class LocalJsonStateStore:
             self._write_db_unlocked(db)
             return state
 
-    def save_state(self, state: EventState, caller_owner_id: str) -> EventState:
+    def save_state(
+        self,
+        state: EventState,
+        caller_owner_id: str,
+        *,
+        expected_version: int | None = None,
+    ) -> EventState:
         with self._lock:
             if state.owner_id != caller_owner_id:
                 raise OwnershipError("Access denied: owner_id mismatch.")
@@ -140,6 +152,12 @@ class LocalJsonStateStore:
             existing = db["events"].get(state.event_id)
             if existing is not None and existing.get("owner_id") != caller_owner_id:
                 raise OwnershipError("Access denied: event belongs to another owner.")
+            if expected_version is not None:
+                current_on_disk = int(existing.get("plan_version", 0)) if existing else 0
+                if current_on_disk != expected_version:
+                    raise VersionConflictError(
+                        f"Version conflict: expected current_version={expected_version}, found {current_on_disk}."
+                    )
             db["events"][state.event_id] = state.model_dump(mode="json")
             self._write_db_unlocked(db)
             return state
@@ -320,11 +338,30 @@ class DynamoDBStateStore:
             raise OwnershipError("Judge demo accounts may only access synthetic data.")
         return state
 
-    def save_state(self, state: EventState, caller_owner_id: str) -> EventState:
+    def save_state(
+        self,
+        state: EventState,
+        caller_owner_id: str,
+        *,
+        expected_version: int | None = None,
+    ) -> EventState:
         if state.owner_id != caller_owner_id:
             raise OwnershipError("Access denied: owner_id mismatch.")
         payload = state.model_dump_json()
         now_iso = datetime.now(timezone.utc).isoformat()
+        if expected_version is not None:
+            cond_expr = (
+                "attribute_not_exists(PK) OR (current_version = :expected AND owner_id = :owner)"
+                if expected_version == 0
+                else "current_version = :expected AND owner_id = :owner"
+            )
+            expr_vals: dict[str, object] = {
+                ":expected": expected_version,
+                ":owner": caller_owner_id,
+            }
+        else:
+            cond_expr = "attribute_not_exists(PK) OR owner_id = :owner"
+            expr_vals = {":owner": caller_owner_id}
         try:
             self._table.put_item(
                 Item={
@@ -338,11 +375,15 @@ class DynamoDBStateStore:
                     "updated_at": now_iso,
                     "payload": payload,
                 },
-                ConditionExpression="attribute_not_exists(PK) OR owner_id = :owner",
-                ExpressionAttributeValues={":owner": caller_owner_id},
+                ConditionExpression=cond_expr,
+                ExpressionAttributeValues=expr_vals,
             )
         except ClientError as exc:
             if exc.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+                if expected_version is not None:
+                    raise VersionConflictError(
+                        "Conditional version or ownership check failed."
+                    ) from exc
                 raise OwnershipError("Access denied: event belongs to another owner.") from exc
             raise RuntimeError("Storage write failed.") from exc
         return state

@@ -35,7 +35,18 @@ def issue_signed_token(
     ttl_seconds: int = 3600,
     secret: str | None = None,
 ) -> str:
-    """Issue a signed expiring HS256 JWT (for judge demo and local testing)."""
+    """Issue a signed expiring HS256 JWT (strictly disallowed in cognito mode)."""
+    if settings.auth_mode == "cognito":
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="HS256 token issuance is disabled in cognito mode.",
+        )
+    signing_secret = secret or settings.jwt_secret
+    if not signing_secret:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="JWT signing secret is not configured.",
+        )
     now = datetime.now(timezone.utc)
     payload = {
         "sub": owner_id,
@@ -44,17 +55,25 @@ def issue_signed_token(
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(seconds=ttl_seconds)).timestamp()),
     }
-    return jwt.encode(payload, secret or settings.jwt_secret, algorithm="HS256")
+    return jwt.encode(payload, signing_secret, algorithm="HS256")
 
 
 def issue_judge_demo_credentials() -> dict[str, Any]:
-    """Issue a synthetic-only judge demo token (Cognito InitiateAuth or signed JWT)."""
-    if (
-        settings.auth_mode == "cognito"
-        and settings.cognito_app_client_id
-        and settings.cognito_judge_username
-        and settings.cognito_judge_password
-    ):
+    """Issue a synthetic-only judge demo token.
+
+    In `cognito` mode, authenticates a real Cognito demo user via InitiateAuth and
+    NEVER falls back to HS256 or any default secret.
+    """
+    if settings.auth_mode == "cognito":
+        if not (
+            settings.cognito_app_client_id
+            and settings.cognito_judge_username
+            and settings.cognito_judge_password
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Cognito judge demo user is not configured.",
+            )
         try:
             client = boto3.client("cognito-idp", region_name=settings.aws_region)
             resp = client.initiate_auth(
@@ -67,14 +86,18 @@ def issue_judge_demo_credentials() -> dict[str, Any]:
             )
             auth_res = resp.get("AuthenticationResult", {})
             token = auth_res.get("IdToken") or auth_res.get("AccessToken")
-            if token:
-                return {
-                    "token": token,
-                    "token_type": "Bearer",
-                    "expires_in": int(auth_res.get("ExpiresIn", 3600)),
-                    "synthetic_only": True,
-                    "auth_mode": "cognito",
-                }
+            if not token:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Cognito judge demo login did not return a token.",
+                )
+            return {
+                "token": token,
+                "token_type": "Bearer",
+                "expires_in": int(auth_res.get("ExpiresIn", 3600)),
+                "synthetic_only": True,
+                "auth_mode": "cognito",
+            }
         except ClientError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

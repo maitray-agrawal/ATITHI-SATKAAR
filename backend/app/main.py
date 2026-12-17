@@ -360,18 +360,12 @@ def create_app(store: StateStore | None = None) -> FastAPI:
         _enforce_idempotency(app_store, eid, caller, idempotency_key)
         expected_version = current_state.plan_version
 
-        pure_seed = atithi_solver.generate_seeded_dataset(
-            num_guests=400, warmth_count=40, seed=seed
-        )
         from .models import Table as ApiTable
-        from .solver import to_pure_guest, to_pure_table
+        from .solver import convert_solve_result, to_pure_guest, to_pure_table
 
-        fresh = EventState(
-            event_id=eid,
-            owner_id=caller.owner_id,
-            is_synthetic=True,
-            heater_zones_working={"A": True, "B": True},
-            tables=[
+        if seed == 2026:
+            fixture_event, fixture_res = atithi_solver.load_solved_demo_fixture()
+            api_tables = [
                 ApiTable(
                     id=t.id,
                     name=t.name,
@@ -379,21 +373,53 @@ def create_app(store: StateStore | None = None) -> FastAPI:
                     accessible_seat_count=t.accessible_seat_count,
                     capacity=t.capacity,
                 )
-                for t in pure_seed.tables
-            ],
-            guests=[from_pure_guest(pg) for pg in pure_seed.guests],
-            plan_version=expected_version,
-            previous_version=current_state.previous_version,
-            has_valid_plan=False,
-        )
-
-        solved_state, result = solve_seating(
-            fresh,
-            mode="initial",
-            budget_seconds=settings.solver_budget_seconds,
-        )
-        if solved_state is None or not result.accepted:
-            raise HTTPException(status_code=500, detail="Unable to seed demo wedding.")
+                for t in fixture_event.tables
+            ]
+            api_guests = [from_pure_guest(pg) for pg in fixture_event.guests]
+            result = convert_solve_result(fixture_res)
+            solved_state = EventState(
+                event_id=eid,
+                owner_id=caller.owner_id,
+                is_synthetic=True,
+                heater_zones_working=dict(fixture_event.heater_zones_working),
+                tables=api_tables,
+                guests=api_guests,
+                plan_version=expected_version,
+                previous_version=current_state.previous_version,
+                has_valid_plan=True,
+                last_solve=result,
+            )
+        else:
+            pure_seed = atithi_solver.generate_seeded_dataset(
+                num_guests=400, warmth_count=40, seed=seed
+            )
+            fresh = EventState(
+                event_id=eid,
+                owner_id=caller.owner_id,
+                is_synthetic=True,
+                heater_zones_working={"A": True, "B": True},
+                tables=[
+                    ApiTable(
+                        id=t.id,
+                        name=t.name,
+                        heater_zone=t.heater_zone,
+                        accessible_seat_count=t.accessible_seat_count,
+                        capacity=t.capacity,
+                    )
+                    for t in pure_seed.tables
+                ],
+                guests=[from_pure_guest(pg) for pg in pure_seed.guests],
+                plan_version=expected_version,
+                previous_version=current_state.previous_version,
+                has_valid_plan=False,
+            )
+            solved_state, result = solve_seating(
+                fresh,
+                mode="initial",
+                budget_seconds=settings.solver_budget_seconds,
+            )
+            if solved_state is None or not result.accepted:
+                raise HTTPException(status_code=500, detail="Unable to seed demo wedding.")
 
         by_block: dict[str, list[Guest]] = {}
         for g in solved_state.guests:
@@ -798,6 +824,8 @@ def create_app(store: StateStore | None = None) -> FastAPI:
     ) -> EventState:
         eid = _resolve_event_id(event_id, caller)
         state = app_store.load_state(eid, caller.owner_id, is_judge_demo=caller.is_judge_demo)
+        _check_expected_version(state, payload.expected_version)
+        expected_version = state.plan_version
         guest = next((g for g in state.guests if g.id == guest_id), None)
         if guest is None:
             raise HTTPException(status_code=404, detail="Guest not found.")
@@ -824,18 +852,24 @@ def create_app(store: StateStore | None = None) -> FastAPI:
             guest.block_id = None
 
         guest.state = payload.state
-        return app_store.save_state(state, caller_owner_id=caller.owner_id)
+        return app_store.save_state(
+            state,
+            caller_owner_id=caller.owner_id,
+            expected_version=expected_version,
+        )
 
     @app.post("/api/guests/{guest_id}/unlock", response_model=EventState)
     def unlock_single_guest(
         guest_id: str,
-        _payload: UnlockGuestRequest,
+        payload: UnlockGuestRequest,
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
         """Unlock exactly one CHECKED_IN or SEATED guest back to ASSIGNED."""
         eid = _resolve_event_id(event_id, caller)
         state = app_store.load_state(eid, caller.owner_id, is_judge_demo=caller.is_judge_demo)
+        _check_expected_version(state, payload.expected_version)
+        expected_version = state.plan_version
         guest = next((g for g in state.guests if g.id == guest_id), None)
         if guest is None:
             raise HTTPException(status_code=404, detail="Guest not found.")
@@ -846,7 +880,11 @@ def create_app(store: StateStore | None = None) -> FastAPI:
             )
 
         guest.state = "ASSIGNED"
-        saved = app_store.save_state(state, caller_owner_id=caller.owner_id)
+        saved = app_store.save_state(
+            state,
+            caller_owner_id=caller.owner_id,
+            expected_version=expected_version,
+        )
         logger.info("Single guest unlocked", extra={"cw_fields": {"action": "unlock", "event_id": eid}})
         return saved
 
@@ -922,9 +960,16 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
         if payload.scenario == "heater_zone_a_failure":
             if not any(g.is_locked for g in state.guests if g.is_active):
+                zone_a_tables = [t.id for t in state.tables if t.heater_zone == "A"][:2]
+                zone_b_tables = [t.id for t in state.tables if t.heater_zone == "B"][:2]
+                courtyard_tables = [t.id for t in state.tables if t.heater_zone == "none"][:1]
+                checked_in_tables = set(zone_a_tables)
+                seated_tables = set(zone_b_tables + courtyard_tables)
                 for g in state.guests:
-                    if g.is_active and g.table_id in ("T01", "T02", "T17", "T18", "T31"):
-                        g.state = "SEATED" if g.table_id in ("T17", "T31") else "CHECKED_IN"
+                    if g.is_active and g.table_id in checked_in_tables:
+                        g.state = "CHECKED_IN"
+                    elif g.is_active and g.table_id in seated_tables:
+                        g.state = "SEATED"
             state.heater_zones_working["A"] = False
         elif payload.scenario == "heater_zone_b_failure":
             state.heater_zones_working["B"] = False
@@ -955,12 +1000,14 @@ def create_app(store: StateStore | None = None) -> FastAPI:
                     )
                 )
         elif payload.scenario == "table_accessibility_drop":
-            target = next((t for t in state.tables if t.id == "T05"), state.tables[0])
+            zone_a_tables = [t for t in state.tables if t.heater_zone == "A"]
+            target = zone_a_tables[-1] if zone_a_tables else state.tables[0]
             target.accessible_seat_count = 0
         elif payload.scenario == "family_cancellations":
+            zone_b_ids = {t.id for t in state.tables if t.heater_zone == "B"}
             cancelled_fam = None
             for g in state.guests:
-                if g.is_active and not g.is_locked and g.table_id and g.table_id.startswith("T1"):
+                if g.is_active and not g.is_locked and g.table_id in zone_b_ids:
                     cancelled_fam = g.family_id
                     break
             if cancelled_fam:

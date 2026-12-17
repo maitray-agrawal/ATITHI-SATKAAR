@@ -105,11 +105,12 @@ def test_failed_repair_preserves_valid_plan(tmp_path: Path) -> None:
         for g in init_data["state"]["guests"]
         if g["needs_accessible_seat"] and g["table_id"]
     )
-    client.patch(
+    lock_resp = client.patch(
         f"/api/guests/{acc_guest['id']}/state",
         headers=headers,
         json={"state": "SEATED"},
     )
+    prev_version = lock_resp.json()["plan_version"]
     client.patch(
         f"/api/tables/{acc_guest['table_id']}/accessibility",
         headers=headers,

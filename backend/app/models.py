@@ -154,12 +154,14 @@ class GuestStateUpdateRequest(BaseModel):
     state: GuestState
     table_id: Annotated[str, Field(min_length=1, max_length=32)] | None = None
     seat_number: int | None = Field(default=None, ge=1, le=20)
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 class UnlockGuestRequest(BaseModel):
     """Explicit single-guest unlock request."""
 
     reason: Annotated[str, Field(min_length=2, max_length=200)] = "Relocation override"
+    expected_version: int | None = Field(default=None, ge=0)
 
 
 class HeaterZoneUpdateRequest(BaseModel):

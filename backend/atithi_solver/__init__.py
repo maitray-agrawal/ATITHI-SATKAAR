@@ -1,6 +1,6 @@
 """Pure Python OR seating solver package (independent of FastAPI and AWS)."""
 
-from .dataset import generate_seeded_dataset
+from .dataset import generate_seeded_dataset, load_solved_demo_fixture
 from .models import (
     CostOfYesResult,
     EventInput,
@@ -54,6 +54,7 @@ __all__ = [
     "evaluate_cost_of_yes",
     "generate_seeded_dataset",
     "greedy_swap_repair",
+    "load_solved_demo_fixture",
     "solve_seating",
     "undo_to_target_respecting_locks",
     "validate_event_input",

@@ -6,6 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
+COPY atithi_solver ./atithi_solver
 
 ENV STORAGE_BACKEND=dynamodb
 ENV AUTH_MODE=cognito

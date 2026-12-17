@@ -33,10 +33,12 @@ def test_synthetic_scale_initial_and_repair_heater_failure() -> None:
     assert initial_res.metrics.cold_warmth_guests == 0
     assert initial_state is not None
 
-    # Lock some checked-in/seated guests on both zones, then break Heater Zone A
+    # Lock some checked-in/seated guests on Zone A and Zone B, then break Heater Zone A
+    zone_a_id = next(t.id for t in initial_state.tables if t.heater_zone == "A")
+    zone_b_id = next(t.id for t in initial_state.tables if t.heater_zone == "B")
     for g in initial_state.guests:
-        if g.table_id in ("T01", "T17"):
-            g.state = "SEATED" if g.table_id == "T17" else "CHECKED_IN"
+        if g.table_id in (zone_a_id, zone_b_id):
+            g.state = "SEATED" if g.table_id == zone_b_id else "CHECKED_IN"
     initial_state.heater_zones_working["A"] = False
 
     repaired_state, repair_res = solve_seating(

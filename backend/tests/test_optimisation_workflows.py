@@ -29,10 +29,15 @@ def test_heater_failure_flags_locked_warmth_guests(tmp_path: Path) -> None:
     init_data = client.post("/api/solve/initial", headers=AUTH_HEADERS).json()
     assert init_data["result"]["accepted"] is True
 
+    zone_a_ids = {
+        t["id"]
+        for t in init_data["state"]["tables"]
+        if t["heater_zone"] == "A"
+    }
     warmth_zone_a = next(
         g
         for g in init_data["state"]["guests"]
-        if g["needs_warmth"] and g["table_id"] and int(g["table_id"][1:]) <= 16
+        if g["needs_warmth"] and g["table_id"] in zone_a_ids
     )
     client.patch(
         f"/api/guests/{warmth_zone_a['id']}/state",

@@ -12,8 +12,15 @@ Globals:
 Parameters:
   CorsAllowOrigin:
     Type: String
-    Default: "https://main.atithi-satkaar.amplifyapp.com"
-    Description: Explicit Amplify Hosting HTTPS origin (never wildcard *)
+    Description: Explicit Amplify Hosting HTTPS origin deploy parameter (never wildcard *)
+  JudgeDemoUsername:
+    Type: String
+    Default: "judge-demo@atithi-satkaar.example"
+    Description: Cognito email username for the synthetic-only judge demo user
+  JudgeDemoPassword:
+    Type: String
+    NoEcho: true
+    Description: Cognito password for the synthetic-only judge demo user
 
 Resources:
   AtithiSatkaarStateTable:
@@ -81,6 +88,18 @@ Resources:
       Domain: !Sub "${AWS::StackName}-${AWS::AccountId}"
       UserPoolId: !Ref AtithiSatkaarUserPool
 
+  AtithiSatkaarJudgeDemoUser:
+    Type: AWS::Cognito::UserPoolUser
+    Properties:
+      UserPoolId: !Ref AtithiSatkaarUserPool
+      Username: !Ref JudgeDemoUsername
+      MessageAction: SUPPRESS
+      UserAttributes:
+        - Name: email
+          Value: !Ref JudgeDemoUsername
+        - Name: email_verified
+          Value: "true"
+
   AtithiSatkaarHttpApiLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -136,7 +155,6 @@ Resources:
       PackageType: Image
       Architectures:
         - x86_64
-      ReservedConcurrentExecutions: 10
       LoggingConfig:
         LogFormat: JSON
         ApplicationLogLevel: INFO
@@ -149,6 +167,8 @@ Resources:
           AUTH_MODE: cognito
           COGNITO_USER_POOL_ID: !Ref AtithiSatkaarUserPool
           COGNITO_APP_CLIENT_ID: !Ref AtithiSatkaarUserPoolClient
+          COGNITO_JUDGE_USERNAME: !Ref JudgeDemoUsername
+          COGNITO_JUDGE_PASSWORD: !Ref JudgeDemoPassword
           SOLVER_BUDGET_SECONDS: "20"
           CORS_ALLOW_ORIGINS: !Ref CorsAllowOrigin
       Policies:

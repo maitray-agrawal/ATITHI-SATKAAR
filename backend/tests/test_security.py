@@ -228,3 +228,71 @@ def test_no_guest_details_in_logs(tmp_path: Path, caplog) -> None:
     assert g0["name"] not in joined
     assert g0["family_id"] not in joined
     assert "Secret VIP guest reason" not in joined
+
+
+def test_cognito_mode_never_falls_back_to_hs256_or_default_secret(monkeypatch) -> None:
+    from dataclasses import replace
+    import pytest
+    from fastapi import HTTPException
+    import app.auth as auth_mod
+
+    cognito_settings = replace(
+        auth_mod.settings,
+        auth_mode="cognito",
+        jwt_secret="",
+        cognito_user_pool_id="ap-south-1_TestPool",
+        cognito_app_client_id="testclientid",
+        cognito_judge_username="",
+        cognito_judge_password="",
+    )
+    monkeypatch.setattr(auth_mod, "settings", cognito_settings)
+
+    with pytest.raises(HTTPException) as exc_info:
+        auth_mod.issue_judge_demo_credentials()
+    assert exc_info.value.status_code == 503
+
+    with pytest.raises(HTTPException) as exc_token:
+        auth_mod.issue_signed_token("any-user")
+    assert exc_token.value.status_code == 500
+
+
+def test_checkin_and_unlock_reject_stale_expected_version(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    headers = _auth_headers("user-ver-guard")
+    init = client.post("/api/solve/initial", headers=headers).json()
+    g0_id = init["state"]["guests"][0]["id"]
+    assert init["state"]["plan_version"] == 1
+
+    # Stale expected_version on check-in -> 409
+    stale_checkin = client.patch(
+        f"/api/guests/{g0_id}/state",
+        headers=headers,
+        json={"state": "CHECKED_IN", "expected_version": 0},
+    )
+    assert stale_checkin.status_code == 409
+
+    # Valid expected_version=1 succeeds conditionally
+    ok_checkin = client.patch(
+        f"/api/guests/{g0_id}/state",
+        headers=headers,
+        json={"state": "CHECKED_IN", "expected_version": 1},
+    )
+    assert ok_checkin.status_code == 200
+    assert ok_checkin.json()["plan_version"] == 1
+
+    # Stale expected_version on unlock -> 409
+    stale_unlock = client.post(
+        f"/api/guests/{g0_id}/unlock",
+        headers=headers,
+        json={"reason": "Stale attempt", "expected_version": 0},
+    )
+    assert stale_unlock.status_code == 409
+
+    # Valid expected_version=1 succeeds conditionally
+    ok_unlock = client.post(
+        f"/api/guests/{g0_id}/unlock",
+        headers=headers,
+        json={"reason": "Valid unlock", "expected_version": 1},
+    )
+    assert ok_unlock.status_code == 200
+    assert ok_unlock.json()["plan_version"] == 1

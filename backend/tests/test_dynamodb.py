@@ -129,3 +129,67 @@ def test_dynamodb_conditional_write_conflict_and_owner_check() -> None:
             store.commit_version(
                 state, expected_version=1, action="APPROVE", caller_owner_id=owner
             )
+
+    # Verify save_state with expected_version also enforces DynamoDB ConditionExpression
+    with Stubber(client) as stubber:
+        stubber.add_client_error(
+            "put_item",
+            service_error_code="ConditionalCheckFailedException",
+            service_message="The conditional request failed",
+        )
+        with pytest.raises(VersionConflictError):
+            store.save_state(state, caller_owner_id=owner, expected_version=1)
+
+
+def test_dynamodb_400_guest_version_item_under_400kb() -> None:
+    """Verify a full 400-guest solved plan version item fits well below DynamoDB's 400 KB limit."""
+    import json
+    import atithi_solver
+    from atithi_solver.reasons import build_placement_reasons
+    from app.models import EventState, Table as ApiTable
+    from app.solver import convert_solve_result, from_pure_guest
+
+    fixture_event, fixture_res = atithi_solver.load_solved_demo_fixture()
+    reasons = build_placement_reasons(
+        fixture_event.guests,
+        fixture_event.guests,
+        fixture_event.tables,
+        fixture_event.heater_zones_working,
+    )
+    state = EventState(
+        event_id="evt-size-check",
+        owner_id="owner-size-check",
+        is_synthetic=True,
+        heater_zones_working=dict(fixture_event.heater_zones_working),
+        tables=[
+            ApiTable(
+                id=t.id,
+                name=t.name,
+                heater_zone=t.heater_zone,
+                accessible_seat_count=t.accessible_seat_count,
+                capacity=t.capacity,
+            )
+            for t in fixture_event.tables
+        ],
+        guests=[from_pure_guest(pg) for pg in fixture_event.guests],
+        plan_version=1,
+        has_valid_plan=True,
+        last_solve=convert_solve_result(fixture_res),
+        placement_reasons={gid: list(pr.reasons) for gid, pr in reasons.items()},
+    )
+    payload_bytes = state.model_dump_json().encode("utf-8")
+    ddb_item = {
+        "PK": "EVENT#evt-size-check",
+        "SK": "VERSION#000001",
+        "version": 1,
+        "parent_version": 0,
+        "owner_id": "owner-size-check",
+        "action": "DEMO_SEED",
+        "created_at": "2026-12-17T10:30:00+00:00",
+        "has_valid_plan": True,
+        "payload": payload_bytes.decode("utf-8"),
+    }
+    total_item_bytes = len(json.dumps(ddb_item).encode("utf-8"))
+    assert len(state.guests) == 400
+    assert total_item_bytes < 400 * 1024
+    assert total_item_bytes < 400_000

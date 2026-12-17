@@ -203,7 +203,12 @@ export function App() {
 
   const handleUpdateGuestState = (guestId: string, state: GuestState) =>
     runAction(`Updating ${guestId} to ${state}...`, async () => {
-      const next = await api.updateGuestState(session, guestId, state);
+      const next = await api.updateGuestState(
+        session,
+        guestId,
+        state,
+        eventState?.plan_version
+      );
       setEventState(next);
       setInfoMsg(`Guest ${guestId} marked ${state}.`);
     });
@@ -222,7 +227,12 @@ export function App() {
 
   const handleUnlockSingleGuest = (guestId: string, reason: string) =>
     runAction(`Unlocking single guest ${guestId}...`, async () => {
-      const next = await api.unlockSingleGuest(session, guestId, reason);
+      const next = await api.unlockSingleGuest(
+        session,
+        guestId,
+        reason,
+        eventState?.plan_version
+      );
       setEventState(next);
       setInfoMsg(`Unlocked ${guestId} → ASSIGNED.`);
     });

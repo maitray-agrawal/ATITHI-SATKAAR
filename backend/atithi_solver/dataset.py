@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import json
 import random
+from dataclasses import asdict
+from pathlib import Path
 
-from .models import EventInput, Guest, Table
+from .models import EventInput, Guest, SolveMetrics, SolveResult, StageReport, Table
+
+DEMO_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "demo_plan_400.json"
 
 FIRST_NAMES = [
     "Aarav", "Vivaan", "Aditya", "Vihaan", "Arjun", "Reyansh", "Ayaan", "Krishna",
@@ -193,3 +198,50 @@ def generate_seeded_dataset(
         guests=guests,
         heater_zones_working={"A": True, "B": True},
     )
+
+
+def load_solved_demo_fixture(path: Path | None = None) -> tuple[EventInput, SolveResult]:
+    """Load the saved 400-guest, 42-table solved demo plan fixture."""
+    fixture_path = path or DEMO_FIXTURE_PATH
+    raw = json.loads(fixture_path.read_text(encoding="utf-8"))
+    event = EventInput(
+        tables=[Table(**t) for t in raw["tables"]],
+        guests=[Guest(**g) for g in raw["guests"]],
+        heater_zones_working=dict(raw["heater_zones_working"]),
+    )
+    m = raw["metrics"]
+    result = SolveResult(
+        mode="initial",
+        accepted=True,
+        plan_updated=True,
+        overall_status=raw["overall_status"],
+        total_duration_ms=float(raw["total_duration_ms"]),
+        budget_seconds=float(raw["budget_seconds"]),
+        stages=[StageReport(**st) for st in raw["stages"]],
+        guests=event.guests,
+        metrics=SolveMetrics(**m),
+        diagnostics=[],
+    )
+    return event, result
+
+
+def save_solved_demo_fixture(
+    event: EventInput,
+    result: SolveResult,
+    path: Path | None = None,
+) -> Path:
+    """Persist a solved 400-guest EventInput + SolveResult as a deterministic fixture."""
+    fixture_path = path or DEMO_FIXTURE_PATH
+    fixture_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "heater_zones_working": dict(event.heater_zones_working),
+        "tables": [asdict(t) for t in event.tables],
+        "guests": [asdict(g) for g in result.guests],
+        "overall_status": result.overall_status,
+        "total_duration_ms": result.total_duration_ms,
+        "budget_seconds": result.budget_seconds,
+        "stages": [asdict(st) for st in result.stages],
+        "metrics": asdict(result.metrics) if result.metrics else {},
+    }
+    fixture_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return fixture_path

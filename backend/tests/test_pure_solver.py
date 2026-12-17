@@ -286,3 +286,41 @@ def test_independent_validator_catches_violations() -> None:
     report = validate_seat_plan(prev, bad_final, tables)
     assert report.is_valid is False
     assert any("non-accessible seat 2" in v for v in report.violations)
+
+
+def test_undo_never_moves_locked_seat_or_restores_into_failed_zone() -> None:
+    from atithi_solver import undo_to_target_respecting_locks
+
+    tables = [
+        Table(id="T1", name="T1 (Zone A)", heater_zone="A", accessible_seat_count=2, capacity=4),
+        Table(id="T2", name="T2 (Zone B)", heater_zone="B", accessible_seat_count=2, capacity=4),
+    ]
+    # Target v1: G1 at (T1, Seat 4), G2 (warmth) at (T1, Seat 3) while Zone A was working
+    target_v1 = EventInput(
+        tables=tables,
+        guests=[
+            Guest(id="G1", name="Host", family_id="F1", state="ASSIGNED", table_id="T1", seat_number=4, block_id="F1#1"),
+            Guest(id="G2", name="Elder", family_id="F2", needs_warmth=True, state="ASSIGNED", table_id="T1", seat_number=3, block_id="F2#1"),
+        ],
+        heater_zones_working={"A": True, "B": True},
+    )
+    # Current v2: G1 became SEATED at (T1, Seat 2), G2 moved to (T2, Seat 3) after Zone A failed
+    current_v2 = EventInput(
+        tables=tables,
+        guests=[
+            Guest(id="G1", name="Host", family_id="F1", state="SEATED", table_id="T1", seat_number=2, block_id="F1#1"),
+            Guest(id="G2", name="Elder", family_id="F2", needs_warmth=True, state="ASSIGNED", table_id="T2", seat_number=3, block_id="F2#1"),
+        ],
+        heater_zones_working={"A": False, "B": True},
+    )
+
+    undo_res, repaired_due_to_locks = undo_to_target_respecting_locks(
+        current_v2, target_v1, budget_seconds=10.0
+    )
+    assert undo_res.accepted is True
+    assert repaired_due_to_locks is True
+    by_id = {g.id: g for g in undo_res.guests}
+    # Locked guest G1 kept exact seat (T1, Seat 2) — did NOT revert to Seat 4!
+    assert (by_id["G1"].table_id, by_id["G1"].seat_number) == ("T1", 2)
+    # Warmth guest G2 was NOT restored into failed Zone A (T1) — stayed warm on T2!
+    assert by_id["G2"].table_id == "T2"

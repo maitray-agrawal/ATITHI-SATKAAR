@@ -8,7 +8,7 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from atithi_solver import EventInput, compare_strategies, generate_seeded_dataset, solve_seating  # noqa: E402
+from atithi_solver import EventInput, compare_strategies, load_solved_demo_fixture  # noqa: E402
 
 
 def print_comparison(label: str, event: EventInput) -> None:
@@ -23,23 +23,29 @@ def print_comparison(label: str, event: EventInput) -> None:
 
 
 def main() -> None:
-    # Scenario 1: 400 guests, 42 tables (Zone A=7, Zone B=7), initial solve, lock T08+T15, fail Zone A
-    base = generate_seeded_dataset(num_guests=400, warmth_count=40, seed=2026)
-    init = solve_seating(base, mode="initial", budget_seconds=20.0)
-    guests_s1 = copy.deepcopy(init.guests)
-    for g in guests_s1:
-        if g.table_id in ("T08", "T15"):
-            g.state = "SEATED" if g.table_id == "T08" else "CHECKED_IN"
-    s1 = EventInput(tables=base.tables, guests=guests_s1, heater_zones_working={"A": False, "B": True})
-    print_comparison("Scenario 1: 400-guest Heater Zone A failure (T08 & T15 locked)", s1)
+    # Load the canonical saved 400-guest solved demo plan fixture
+    base, init = load_solved_demo_fixture()
+    zone_a_tables = [t.id for t in base.tables if t.heater_zone == "A"]
+    zone_b_tables = [t.id for t in base.tables if t.heater_zone == "B"]
+    courtyard_tables = [t.id for t in base.tables if t.heater_zone == "none"]
 
-    # Scenario 2: 400-guest Heater Zone A failure with warmth-needing guests locked on T01
+    # Scenario 1: Zone B & Courtyard table locked, fail Heater Zone A
+    guests_s1 = copy.deepcopy(init.guests)
+    lock_s1 = {zone_b_tables[0], courtyard_tables[0]}
+    for g in guests_s1:
+        if g.table_id in lock_s1:
+            g.state = "SEATED" if g.table_id == zone_b_tables[0] else "CHECKED_IN"
+    s1 = EventInput(tables=base.tables, guests=guests_s1, heater_zones_working={"A": False, "B": True})
+    print_comparison(f"Scenario 1: 400-guest Heater Zone A failure ({sorted(lock_s1)} locked)", s1)
+
+    # Scenario 2: Zone A table (with warmth elders) & Zone B table locked, fail Zone A
     guests_s2 = copy.deepcopy(init.guests)
+    lock_s2 = {zone_a_tables[0], zone_b_tables[0]}
     for g in guests_s2:
-        if g.table_id in ("T01", "T08"):
+        if g.table_id in lock_s2:
             g.state = "SEATED"
     s2 = EventInput(tables=base.tables, guests=guests_s2, heater_zones_working={"A": False, "B": True})
-    print_comparison("Scenario 2: 400-guest Heater Zone A failure (T01 locked with warmth elders + T08 locked)", s2)
+    print_comparison(f"Scenario 2: 400-guest Heater Zone A failure ({sorted(lock_s2)} locked w/ elders)", s2)
 
     # Scenario 3: All 400 guests locked
     guests_s3 = copy.deepcopy(init.guests)
