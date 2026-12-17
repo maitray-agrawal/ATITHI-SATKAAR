@@ -812,7 +812,7 @@ def create_app(store: StateStore | None = None) -> FastAPI:
         state = app_store.load_state(eid, caller.owner_id, is_judge_demo=caller.is_judge_demo)
         return run_strategy_comparison(
             state,
-            budget_seconds=settings.solver_budget_seconds,
+            budget_seconds=min(settings.solver_budget_seconds, 20.0),
         )
 
     @app.patch("/api/guests/{guest_id}/state", response_model=EventState)

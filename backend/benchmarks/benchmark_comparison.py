@@ -13,11 +13,15 @@ from atithi_solver import EventInput, compare_strategies, load_solved_demo_fixtu
 
 def print_comparison(label: str, event: EventInput) -> None:
     res = compare_strategies(event, budget_seconds=20.0)
-    print(f"\n=== {label} (active={res.total_active_guests}, locked={res.locked_guests}) ===")
-    print(f"{'strategy':<14} {'status':<10} {'accepted':<9} {'moved':<7} {'cold':<6} {'pref_pen':<9} {'time_ms':<9}")
+    print(
+        f"\n=== {label} (active={res.total_active_guests}, locked={res.locked_guests}, "
+        f"total={res.total_duration_ms:.2f}/{res.budget_seconds * 1000:.0f} ms) ==="
+    )
+    print(f"{'strategy':<22} {'status':<10} {'accepted':<9} {'moved':<7} {'cold':<6} {'pref_pen':<9} {'time_ms':<9}")
     for e in res.entries:
+        name = e.label or e.strategy
         print(
-            f"{e.strategy:<14} {e.status:<10} {str(e.accepted):<9} "
+            f"{name:<22} {e.status:<10} {str(e.accepted):<9} "
             f"{e.guests_moved:<7} {e.guests_left_cold:<6} {e.preference_penalties:<9} {e.duration_ms:<9.2f}"
         )
 

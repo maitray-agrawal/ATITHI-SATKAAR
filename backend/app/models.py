@@ -263,6 +263,7 @@ class UndoPlanRequest(BaseModel):
 
 class StrategyComparisonEntryModel(BaseModel):
     strategy: Literal["repair", "full_resolve", "greedy_swap"]
+    label: str = ""
     status: StageStatus
     accepted: bool
     guests_moved: int
@@ -275,6 +276,8 @@ class StrategyComparisonEntryModel(BaseModel):
 class ComparisonResponse(BaseModel):
     total_active_guests: int
     locked_guests: int
+    budget_seconds: float = 20.0
+    total_duration_ms: float = 0.0
     entries: list[StrategyComparisonEntryModel]
 
 

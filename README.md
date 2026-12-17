@@ -79,13 +79,13 @@ flowchart LR
 |---|---|---|---|---|---|---|
 | **Zone A Down** (T08 & T15 locked = 20) | `repair` | `OPTIMAL` | `37` | `0` | `51` | `3813.62` |
 | | `full_resolve` | `OPTIMAL` | `367` | `0` | `47` | `6151.88` |
-| | `greedy_swap` | `FEASIBLE` | `30` | `8` | `48` | `13.60` |
+| | `single-swap greedy` (`greedy_swap`) | `FEASIBLE` | `30` | `8` | `48` | `13.60` |
 | **Zone A Down** (T01 w/ elders & T08 locked = 20) | `repair` | `OPTIMAL` | `27` | `5` | `47` | `2459.73` |
 | | `full_resolve` | `OPTIMAL` | `369` | `5` | `44` | `5245.42` |
-| | `greedy_swap` | `FEASIBLE` | `30` | `8` | `48` | `8.85` |
+| | `single-swap greedy` (`greedy_swap`) | `FEASIBLE` | `30` | `8` | `48` | `8.85` |
 | **Zone A Down** (All 400 guests locked) | `repair` | `OPTIMAL` | `0` | `20` | `43` | `439.11` |
 | | `full_resolve` | `OPTIMAL` | `0` | `20` | `43` | `293.47` |
-| | `greedy_swap` | `FEASIBLE` | `0` | `20` | `43` | `8.35` |
+| | `single-swap greedy` (`greedy_swap`) | `FEASIBLE` | `0` | `20` | `43` | `8.35` |
 
 ### Live Local End-to-End API Demo Run (from Clean Judge Demo Login using Saved Fixture)
 - `GET /health` -> `ok`, OR-Tools `OPTIMAL` (`16.0 ms`)

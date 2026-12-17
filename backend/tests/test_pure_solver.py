@@ -369,3 +369,89 @@ def test_stage1_respects_accessible_seats_taken_by_locked_guests() -> None:
     assert (by_id["G1"].table_id, by_id["G1"].seat_number) == ("T1", 1)
     # Accessible G2 was placed on T2 (not T1, whose accessible seat was locked by G1)
     assert (by_id["G2"].table_id, by_id["G2"].seat_number) == ("T2", 1)
+
+
+def test_large_family_split_keeps_assigned_guests_unlocked() -> None:
+    """Splitting a >10 family in initial or repair mode must never lock ASSIGNED guests."""
+    tables = [
+        Table(id="T1", name="T1 (Failed A)", heater_zone="A", accessible_seat_count=2, capacity=10),
+        Table(id="T2", name="T2 (Warm B)", heater_zone="B", accessible_seat_count=2, capacity=10),
+        Table(id="T3", name="T3 (Warm B)", heater_zone="B", accessible_seat_count=2, capacity=10),
+    ]
+    guests: list[Guest] = []
+    # 2 locked non-warmth guests + 6 ASSIGNED warmth guests previously sharing FAM-BIG#1 on T1
+    for i in range(1, 3):
+        guests.append(
+            Guest(
+                id=f"G{i:02d}",
+                name=f"Locked {i}",
+                family_id="FAM-BIG",
+                needs_warmth=False,
+                state="CHECKED_IN",
+                table_id="T1",
+                seat_number=i,
+                block_id="FAM-BIG#1",
+            )
+        )
+    for i in range(3, 9):
+        guests.append(
+            Guest(
+                id=f"G{i:02d}",
+                name=f"Assigned Warm {i}",
+                family_id="FAM-BIG",
+                needs_warmth=True,
+                state="ASSIGNED",
+                table_id="T1",
+                seat_number=i,
+                block_id="FAM-BIG#1",
+            )
+        )
+    for i in range(9, 13):
+        guests.append(
+            Guest(
+                id=f"G{i:02d}",
+                name=f"Assigned Warm {i}",
+                family_id="FAM-BIG",
+                needs_warmth=True,
+                state="ASSIGNED",
+                table_id="T2",
+                seat_number=i - 8,
+                block_id="FAM-BIG#2",
+            )
+        )
+
+    res = solve_seating(
+        EventInput(tables=tables, guests=guests, heater_zones_working={"A": False, "B": True}),
+        mode="repair",
+        budget_seconds=10.0,
+    )
+    assert res.accepted is True
+    assert res.metrics is not None
+    assert res.metrics.cold_warmth_guests == 0
+    by_id = {g.id: g for g in res.guests}
+    assert (by_id["G01"].table_id, by_id["G01"].seat_number) == ("T1", 1)
+    assert (by_id["G02"].table_id, by_id["G02"].seat_number) == ("T1", 2)
+    for i in range(3, 9):
+        assert by_id[f"G{i:02d}"].table_id in ("T2", "T3")
+
+
+def test_solver_caps_budget_at_20s_and_reserves_1_2s_for_seating() -> None:
+    tables = [
+        Table(id="T1", name="T1", heater_zone="A", accessible_seat_count=2, capacity=10),
+        Table(id="T2", name="T2", heater_zone="B", accessible_seat_count=2, capacity=10),
+    ]
+    guests = [
+        Guest(id="G1", name="A", family_id="F1", needs_warmth=True),
+        Guest(id="G2", name="B", family_id="F2", needs_warmth=False),
+    ]
+    res = solve_seating(
+        EventInput(tables=tables, guests=guests, heater_zones_working={"A": True, "B": True}),
+        mode="initial",
+        budget_seconds=35.0,
+    )
+    assert res.accepted is True
+    assert res.budget_seconds == 20.0
+    stage1_budgets = [st.budget_allocated_ms for st in res.stages if st.stage != "stage2_seating"]
+    assert all(b <= 18800.0 for b in stage1_budgets)
+    s2 = next(st for st in res.stages if st.stage == "stage2_seating")
+    assert s2.budget_allocated_ms >= 1200.0

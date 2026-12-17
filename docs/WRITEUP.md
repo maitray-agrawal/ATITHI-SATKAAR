@@ -25,8 +25,8 @@ During outdoor North Indian winter weddings (Shaadis), hospitality leads manage 
 - **3-Way Comparison (400 guests from saved fixture `demo_plan_400.json`, Zone A down, T08 & T15 locked = 20):**
   - `repair`: `OPTIMAL`, `37` moved, `0` cold, `51` pref penalties, `3813.62 ms`.
   - `full_resolve`: `OPTIMAL`, `367` moved, `0` cold, `47` pref penalties, `6151.88 ms`.
-  - `greedy_swap`: `FEASIBLE`, `30` moved, `8` cold, `48` pref penalties, `13.60 ms`.
-  - Trade-offs observed: `repair` saves all unlocked elders (`0` cold) while moving `37` guests vs `367` for `full_resolve`, whereas `greedy_swap` is ~280× faster (`13.60 ms`) but leaves `8` warmth-needing guests cold because single same-size swaps miss multi-block capacity trades; `full_resolve` achieves fewer preference penalties (`47` vs `51`) by moving more guests.
+  - `single-swap greedy` (`greedy_swap`): `FEASIBLE`, `30` moved, `8` cold, `48` pref penalties, `13.60 ms`.
+  - Trade-offs observed: `repair` saves all unlocked elders (`0` cold) while moving `37` guests vs `367` for `full_resolve`, whereas `single-swap greedy` is ~280× faster (`13.60 ms`) but leaves `8` warmth-needing guests cold because single same-size swaps miss multi-block capacity trades; `full_resolve` achieves fewer preference penalties (`47` vs `51`) by moving more guests.
 - **Live Local End-to-End Flow:** Executed via FastAPI `TestClient` from Judge Demo login -> Seed (`400` guests, `161` checked in, `0` cold, `v1`) -> Heater A fail (`OPTIMAL`, `29` moved, `5` locked cold flagged, `v2`) -> Cost-of-a-Yes dry run (`fits=True`, `9` moved, `391` stayed, `persisted=False`) -> Approve (`v3`, `403` guests) -> Undo (`v4`, restored from `v2`).
 
 ## 4. Cloud Status & Known Limits

@@ -298,7 +298,7 @@ def run_strategy_comparison(
     state: EventState,
     budget_seconds: float = 20.0,
 ) -> ComparisonResponse:
-    """Run repair, full_resolve, and greedy_swap on identical input & constraints."""
+    """Run repair, full re-solve, and single-swap greedy under one shared budget."""
     cmp = atithi_solver.compare_strategies(
         to_pure_event(state),
         budget_seconds=budget_seconds,
@@ -306,9 +306,12 @@ def run_strategy_comparison(
     return ComparisonResponse(
         total_active_guests=cmp.total_active_guests,
         locked_guests=cmp.locked_guests,
+        budget_seconds=cmp.budget_seconds,
+        total_duration_ms=cmp.total_duration_ms,
         entries=[
             StrategyComparisonEntryModel(
                 strategy=e.strategy,
+                label=e.label,
                 status=e.status,
                 accepted=e.accepted,
                 guests_moved=e.guests_moved,

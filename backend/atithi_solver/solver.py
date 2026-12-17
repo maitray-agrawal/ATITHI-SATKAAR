@@ -166,6 +166,12 @@ def _split_large_family(
             if len(chunk) > 10:
                 valid_existing = False
                 break
+            has_locked = any(g.is_locked for _, g in chunk)
+            has_unlocked = any(not g.is_locked for _, g in chunk)
+            # Keep ASSIGNED guests unlocked even if a companion in their old sub-block checked in
+            if has_locked and has_unlocked:
+                valid_existing = False
+                break
             locked_tables = {g.table_id for _, g in chunk if g.is_locked and g.table_id}
             if len(locked_tables) > 1:
                 valid_existing = False
@@ -201,20 +207,9 @@ def _split_large_family(
     sub_groups: list[tuple[str, list[tuple[int, Guest]], str | None]] = []
     seq = 1
 
+    # Never fold ASSIGNED (unlocked) guests into a locked chunk; keep them free to move
     for tid in sorted(locked_by_table.keys()):
         for chunk in _split_guests_with_incompat(locked_by_table[tid], max_size=10):
-            remaining_unlocked: list[tuple[int, Guest]] = []
-            for item in unlocked:
-                _, ug = item
-                if (
-                    len(chunk) < 10
-                    and ug.table_id == tid
-                    and all(not _are_incompatible(ug, cg) for _, cg in chunk)
-                ):
-                    chunk.append(item)
-                else:
-                    remaining_unlocked.append(item)
-            unlocked = remaining_unlocked
             sub_groups.append((f"{family_id}#{seq}", chunk, tid))
             seq += 1
 
@@ -828,7 +823,10 @@ def solve_seating(
         pref_constraints_added = True
         return sum(pref_terms) if pref_terms else 0
 
-    stage2_reserve = min(0.8, budget_seconds * 0.1)
+    # Reserve 1.2 s (on 20 s budget) for Stage 2 seating matching, validation, and reasons
+    effective_budget = min(20.0, float(budget_seconds))
+    budget_seconds = effective_budget
+    stage2_reserve = min(1.2, budget_seconds * 0.15)
     stage_sequence = (
         [
             ("stage1_warmth", lambda: cold_warmth_expr),
@@ -857,7 +855,7 @@ def solve_seating(
         if stage_idx < len(stage_sequence) - 1:
             stage_budget = max(0.0001, min(remaining / stages_left, budget_seconds * 0.35))
         else:
-            stage_budget = max(0.0001, remaining - min(0.15, budget_seconds * 0.05))
+            stage_budget = max(0.0001, remaining - min(0.4, budget_seconds * 0.05))
 
         model.Minimize(obj_expr)
         if last_solution_x is not None:
@@ -1155,8 +1153,8 @@ def evaluate_cost_of_yes(
     )
 
 
-def greedy_swap_repair(event: EventInput) -> SolveResult:
-    """Deterministic greedy baseline: move affected blocks to first valid free seats or same-size swap."""
+def greedy_swap_repair(event: EventInput, budget_seconds: float = 20.0) -> SolveResult:
+    """Deterministic single-swap greedy baseline: first valid free seats or same-size single swap."""
     validate_event_input(event)
     start_ts = time.perf_counter()
     tables = event.tables
@@ -1340,7 +1338,7 @@ def greedy_swap_repair(event: EventInput) -> SolveResult:
             budget_seconds=20.0,
             stages=[StageReport("greedy_swap", "INFEASIBLE", None, elapsed_ms, 20000.0)],
             guests=guests,
-            diagnostics=["Greedy swap could not place all unassigned/affected blocks."],
+            diagnostics=["Single-swap greedy could not place all unassigned/affected blocks."],
         )
 
     final_map = {bi: int(block_table[bi]) for bi in range(len(blocks)) if block_table[bi] is not None}
@@ -1414,16 +1412,42 @@ def greedy_swap_repair(event: EventInput) -> SolveResult:
     )
 
 
+STRATEGY_LABELS: dict[str, str] = {
+    "repair": "ATITHI repair (CP-SAT)",
+    "full_resolve": "full re-solve (CP-SAT)",
+    "greedy_swap": "single-swap greedy",
+}
+
+
 def compare_strategies(
     event: EventInput,
     budget_seconds: float = 20.0,
 ) -> StrategyComparisonResult:
-    """Compare repair, full re-solve, and greedy swap on identical input & constraints."""
+    """Compare repair, full re-solve, and single-swap greedy under one shared total budget."""
     validate_event_input(event)
+    total_budget = min(20.0, float(budget_seconds))
+    compare_start = time.perf_counter()
+    deadline = compare_start + total_budget
+
+    # Run fast single-swap greedy baseline first (~10 ms) so it always receives time
+    greedy_res = greedy_swap_repair(copy.deepcopy(event), budget_seconds=total_budget)
+
+    rem_before_repair = max(0.0001, deadline - time.perf_counter())
+    repair_budget = max(0.0001, min(rem_before_repair * 0.5, total_budget * 0.5))
+    repair_res = solve_seating(
+        copy.deepcopy(event), mode="repair", budget_seconds=repair_budget
+    )
+
+    overhead_cushion = min(0.35, total_budget * 0.02)
+    rem_before_full = max(0.0001, deadline - time.perf_counter() - overhead_cushion)
+    full_res = solve_seating(
+        copy.deepcopy(event), mode="initial", budget_seconds=rem_before_full
+    )
+
     strategies: list[tuple[str, SolveResult]] = [
-        ("repair", solve_seating(copy.deepcopy(event), mode="repair", budget_seconds=budget_seconds)),
-        ("full_resolve", solve_seating(copy.deepcopy(event), mode="initial", budget_seconds=budget_seconds)),
-        ("greedy_swap", greedy_swap_repair(copy.deepcopy(event))),
+        ("repair", repair_res),
+        ("full_resolve", full_res),
+        ("greedy_swap", greedy_res),
     ]
 
     prior_pos = {
@@ -1451,6 +1475,7 @@ def compare_strategies(
         entries.append(
             StrategyComparisonEntry(
                 strategy=name,  # type: ignore[arg-type]
+                label=STRATEGY_LABELS[name],
                 status=res.overall_status,
                 accepted=res.accepted,
                 guests_moved=moved,
@@ -1461,9 +1486,12 @@ def compare_strategies(
             )
         )
 
+    total_compare_ms = round((time.perf_counter() - compare_start) * 1000.0, 2)
     return StrategyComparisonResult(
         total_active_guests=sum(1 for g in event.guests if g.is_active),
         locked_guests=sum(1 for g in event.guests if g.is_active and g.is_locked),
+        budget_seconds=total_budget,
+        total_duration_ms=total_compare_ms,
         entries=entries,
     )
 

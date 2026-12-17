@@ -274,6 +274,24 @@ def test_comparison_three_strategies_on_identical_input() -> None:
     assert by_name["repair"].guests_left_cold == 0
     assert by_name["full_resolve"].guests_left_cold == 0
     assert by_name["greedy_swap"].guests_left_cold == 4
+    assert by_name["greedy_swap"].label == "single-swap greedy"
+    assert cmp.budget_seconds <= 20.0
+    assert cmp.total_duration_ms < 29000.0
+
+
+def test_compare_api_uses_shared_budget_and_single_swap_greedy_label(tmp_path: Path) -> None:
+    client, _ = _make_client(tmp_path)
+    seed_resp = client.post("/api/demo/seed", headers=AUTH_HEADERS)
+    assert seed_resp.status_code == 200
+    client.patch("/api/heater-zones", headers=AUTH_HEADERS, json={"heater_zones_working": {"A": False, "B": True}})
+
+    cmp_resp = client.post("/api/compare", headers=AUTH_HEADERS)
+    assert cmp_resp.status_code == 200
+    data = cmp_resp.json()
+    assert data["budget_seconds"] <= 20.0
+    assert data["total_duration_ms"] < 29000.0
+    by_name = {e["strategy"]: e for e in data["entries"]}
+    assert by_name["greedy_swap"]["label"] == "single-swap greedy"
 
 
 def test_demo_seed_loads_40_percent_checked_in_and_reasons(tmp_path: Path) -> None:

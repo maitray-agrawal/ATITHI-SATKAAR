@@ -163,6 +163,7 @@ class StrategyComparisonEntry:
     preference_penalties: int
     duration_ms: float
     diagnostics: list[str] = field(default_factory=list)
+    label: str = ""
 
 
 @dataclass
@@ -170,6 +171,8 @@ class StrategyComparisonResult:
     total_active_guests: int
     locked_guests: int
     entries: list[StrategyComparisonEntry]
+    budget_seconds: float = 20.0
+    total_duration_ms: float = 0.0
 
 
 def validate_event_input(event: EventInput) -> None:
