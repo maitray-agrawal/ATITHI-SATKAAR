@@ -61,38 +61,38 @@ flowchart LR
 ## 4. Measured Results (Verified Locally)
 
 ### Automated Test Suites
-- **Backend (`pytest -v`):** **36 passed** in `497.88s` across pure OR solver tests, FastAPI integration tests, DynamoDB `(PK, SK)` conditional-write & `< 400 KB` (`216,449` bytes) item-size tests, optimisation workflow tests, and security tests (`401` no/expired token, `403` cross-owner & non-synthetic judge, `503`/`500` Cognito fail-closed check, `422`/`413` oversized input, `409` concurrent approval, duplicate `Idempotency-Key`, and stale `expected_version` check-in/unlock, zero guest details in logs).
+- **Backend (`pytest -v`):** **36 passed** in `368.35s` across pure OR solver tests, FastAPI integration tests, DynamoDB `(PK, SK)` conditional-write & `< 400 KB` (`216,449` bytes) item-size tests, optimisation workflow tests, and security tests (`401` no/expired token, `403` cross-owner & non-synthetic judge, `503`/`500` Cognito fail-closed check, `422`/`413` oversized input, `409` concurrent approval, duplicate `Idempotency-Key`, and stale `expected_version` check-in/unlock, zero guest details in logs).
 - **Frontend (`vitest` + `tsc -b && vite build`):** **2 passed** (`domain.test.ts`); production Vite bundle built (`dist/assets/index-BSx75mtq.js` `169.68 kB`, `index-DKV2Q7Ru.css` `8.41 kB`).
 
 ### 5-Run Scale Benchmark (`backend/benchmarks/benchmark_solver.py`, 42 tables × 10 seats)
-*(Peak memory measured via Python `tracemalloc` traced heap; native OR-Tools C++ allocations sit outside `tracemalloc`.)*
+*(Peak memory measured via Python `tracemalloc` traced heap; native OR-Tools C++ allocations sit outside `tracemalloc`. Saved Demo Fixture `N=400`: `FEASIBLE` in `19958.5 ms`, `cold_warmth=0`.)*
 
 | Guests | Initial Mean / Max Time | Initial Peak Python Heap | Initial Statuses (5 runs) | Repair Mean / Max Time | Repair Peak Python Heap | Repair Statuses (5 runs) |
 |---|---|---|---|---|---|---|
-| `100` | `353.5 ms` / `436.3 ms` | `0.51 MiB` | 5× `OPTIMAL` | `234.6 ms` / `283.8 ms` | `0.39 MiB` | 5× `OPTIMAL` |
-| `200` | `3310.0 ms` / `9640.8 ms` | `0.82 MiB` | 5× `OPTIMAL` | `1330.9 ms` / `1446.6 ms` | `0.82 MiB` | 5× `OPTIMAL` |
-| `400` | `12771.6 ms` / `19542.0 ms` | `1.61 MiB` | 4× `OPTIMAL`, 1× `FEASIBLE` | `4223.7 ms` / `6243.2 ms` | `1.63 MiB` | 5× `OPTIMAL` |
+| `100` | `1343.9 ms` / `1554.3 ms` | `0.51 MiB` | 5× `OPTIMAL` | `880.1 ms` / `1166.8 ms` | `0.39 MiB` | 5× `OPTIMAL` |
+| `200` | `4920.0 ms` / `8937.2 ms` | `0.81 MiB` | 5× `OPTIMAL` | `2148.9 ms` / `2413.4 ms` | `0.82 MiB` | 5× `OPTIMAL` |
+| `400` | `16824.9 ms` / `20012.2 ms` | `1.61 MiB` | 3× `OPTIMAL`, 2× `FEASIBLE` | `6192.3 ms` / `7279.7 ms` | `1.63 MiB` | 5× `OPTIMAL` |
 
 ### 3-Way Strategy Comparison (`backend/benchmarks/benchmark_comparison.py`, 400 guests, 42 tables)
 
 | Scenario | Strategy | Status | Guests Moved | Guests Left Cold | Pref Penalties | Time (ms) |
 |---|---|---|---|---|---|---|
-| **Zone A Down** (T08 & T15 locked = 19) | `repair` | `OPTIMAL` | `39` | `0` | `52` | `4651.39` |
-| | `full_resolve` | `OPTIMAL` | `348` | `0` | `47` | `7213.85` |
-| | `greedy_swap` | `FEASIBLE` | `20` | `10` | `48` | `17.85` |
-| **Zone A Down** (T01 w/ elders & T08 locked = 18) | `repair` | `OPTIMAL` | `33` | `4` | `51` | `4564.54` |
-| | `full_resolve` | `OPTIMAL` | `368` | `4` | `47` | `8113.62` |
-| | `greedy_swap` | `FEASIBLE` | `12` | `14` | `47` | `17.71` |
-| **Zone A Down** (All 400 guests locked) | `repair` | `OPTIMAL` | `0` | `19` | `43` | `895.13` |
-| | `full_resolve` | `OPTIMAL` | `0` | `19` | `43` | `534.32` |
-| | `greedy_swap` | `FEASIBLE` | `0` | `19` | `43` | `36.42` |
+| **Zone A Down** (T08 & T15 locked = 20) | `repair` | `OPTIMAL` | `37` | `0` | `51` | `3813.62` |
+| | `full_resolve` | `OPTIMAL` | `367` | `0` | `47` | `6151.88` |
+| | `greedy_swap` | `FEASIBLE` | `30` | `8` | `48` | `13.60` |
+| **Zone A Down** (T01 w/ elders & T08 locked = 20) | `repair` | `OPTIMAL` | `27` | `5` | `47` | `2459.73` |
+| | `full_resolve` | `OPTIMAL` | `369` | `5` | `44` | `5245.42` |
+| | `greedy_swap` | `FEASIBLE` | `30` | `8` | `48` | `8.85` |
+| **Zone A Down** (All 400 guests locked) | `repair` | `OPTIMAL` | `0` | `20` | `43` | `439.11` |
+| | `full_resolve` | `OPTIMAL` | `0` | `20` | `43` | `293.47` |
+| | `greedy_swap` | `FEASIBLE` | `0` | `20` | `43` | `8.35` |
 
-### Live Local End-to-End API / Vite Proxy Demo Run (from Clean Judge Demo Login)
-- `GET /health` -> `ok`, OR-Tools `OPTIMAL` (`329.0 ms`)
+### Live Local End-to-End API Demo Run (from Clean Judge Demo Login using Saved Fixture)
+- `GET /health` -> `ok`, OR-Tools `OPTIMAL` (`16.0 ms`)
 - `POST /api/auth/judge-demo` -> `synthetic_only=True`
 - `POST /api/demo/seed` -> `42` tables, `400` guests, `161` `CHECKED_IN` (`40.25%`), `cold_warmth=0`, `v1`
-- `POST /api/events/heater-failure` (`zone="A"`) -> `OPTIMAL`, `27` moved, `5` cold warmth guests flagged (`v2`)
-- `POST /api/proposals/cost-of-yes` (3 VIP guests) -> `fits=True`, `2` existing moved, `398` stayed, `persisted=False`
+- `POST /api/events/heater-failure` (`zone="A"`) -> `OPTIMAL`, `29` moved, `5` cold warmth guests flagged (`v2`)
+- `POST /api/proposals/cost-of-yes` (3 VIP guests) -> `fits=True`, `9` existing moved, `391` stayed, `persisted=False`
 - `POST /api/proposals/approve` -> committed `v3` (`403` guests)
 - `POST /api/plans/undo` -> restored from `v2`, committed `v4` (`repaired_due_to_locks=False`)
 
@@ -103,7 +103,7 @@ flowchart LR
 - **AWS Deployment Pending:** `aws` and `sam` CLIs are not installed locally, and cloud deployment requires explicit user approval; therefore live AWS URLs, ECR image size, and Lambda CloudWatch `Init Duration` / `Max Memory Used` are not yet measured.
 - **Docker Engine Offline:** Docker Desktop's Linux engine pipe (`//./pipe/dockerDesktopLinuxEngine`) was not running during verification.
 - **Browser DevTools Timeout:** Automated Chrome DevTools verification timed out waiting on the local Chrome remote-debugging approval prompt; live verification was completed via Vite proxy HTTP calls and `pytest`/`vitest`.
-- **Stage 1 Optimality Proof at 95% Fill:** On rare 400-guest seeds (`run 2`), `stage1_preferences` hits the 20 s total budget with a valid `FEASIBLE` solution (`19.48 s`) rather than proving `OPTIMAL`.
+- **Stage 1 Optimality Proof at 95% Fill:** On some 400-guest seeds (`runs 2 and 4`), `stage1_preferences` hits the 20 s total budget with a valid `FEASIBLE` solution (`19.71 s` and `20.01 s` total including Stage 2) rather than proving `OPTIMAL`.
 - **DynamoDB Re-Seed Cleanup:** `LocalJsonStateStore` clears `versions` on reset; `DynamoDBStateStore` advances `plan_version` monotonically (`DEMO_SEED` increments `current_version` rather than deleting prior immutable `VERSION#` items).
 
 ---
