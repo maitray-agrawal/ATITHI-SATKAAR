@@ -1,0 +1,61 @@
+"""Pure Python OR seating solver package (independent of FastAPI and AWS)."""
+
+from .dataset import generate_seeded_dataset
+from .models import (
+    CostOfYesResult,
+    EventInput,
+    FlaggedWarmthGuest,
+    Guest,
+    GuestState,
+    HeaterZone,
+    InputValidationError,
+    PlacementReason,
+    PreferredZone,
+    SolveMetrics,
+    SolveMode,
+    SolveResult,
+    StageReport,
+    StageStatus,
+    StrategyComparisonEntry,
+    StrategyComparisonResult,
+    Table,
+    ValidationReport,
+    validate_event_input,
+)
+from .solver import (
+    compare_strategies,
+    evaluate_cost_of_yes,
+    greedy_swap_repair,
+    solve_seating,
+    undo_to_target_respecting_locks,
+)
+from .validator import validate_seat_plan
+
+__all__ = [
+    "CostOfYesResult",
+    "EventInput",
+    "FlaggedWarmthGuest",
+    "Guest",
+    "GuestState",
+    "HeaterZone",
+    "InputValidationError",
+    "PlacementReason",
+    "PreferredZone",
+    "SolveMetrics",
+    "SolveMode",
+    "SolveResult",
+    "StageReport",
+    "StageStatus",
+    "StrategyComparisonEntry",
+    "StrategyComparisonResult",
+    "Table",
+    "ValidationReport",
+    "compare_strategies",
+    "evaluate_cost_of_yes",
+    "generate_seeded_dataset",
+    "greedy_swap_repair",
+    "solve_seating",
+    "undo_to_target_respecting_locks",
+    "validate_event_input",
+    "validate_seat_plan",
+]

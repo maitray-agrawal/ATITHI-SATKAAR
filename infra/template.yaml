@@ -1,0 +1,261 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  ATITHI-SATKAAR (अतिथि-सत्कार) — Winter Event Resilience & Intelligent Seating System
+  (Shaadi Seating Solver). Resource slug: atithi-satkaar.
+
+Globals:
+  Function:
+    Timeout: 29
+    MemorySize: 2048
+
+Parameters:
+  CorsAllowOrigin:
+    Type: String
+    Default: "https://main.atithi-satkaar.amplifyapp.com"
+    Description: Explicit Amplify Hosting HTTPS origin (never wildcard *)
+
+Resources:
+  AtithiSatkaarStateTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub "${AWS::StackName}-state"
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
+  AtithiSatkaarUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: !Sub "${AWS::StackName}-users"
+      AutoVerifiedAttributes:
+        - email
+      UsernameAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireUppercase: true
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+
+  AtithiSatkaarUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: !Sub "${AWS::StackName}-web-client"
+      UserPoolId: !Ref AtithiSatkaarUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows:
+        - implicit
+      AllowedOAuthScopes:
+        - openid
+        - email
+        - profile
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - !Ref CorsAllowOrigin
+        - http://localhost:5173
+      LogoutURLs:
+        - !Ref CorsAllowOrigin
+        - http://localhost:5173
+
+  AtithiSatkaarUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub "${AWS::StackName}-${AWS::AccountId}"
+      UserPoolId: !Ref AtithiSatkaarUserPool
+
+  AtithiSatkaarHttpApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/httpapi/${AWS::StackName}"
+      RetentionInDays: 14
+
+  AtithiSatkaarHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
+      AccessLogSettings:
+        DestinationArn: !GetAtt AtithiSatkaarHttpApiLogGroup.Arn
+        Format: '{"requestId":"$context.requestId","requestTime":"$context.requestTime","httpMethod":"$context.httpMethod","routeKey":"$context.routeKey","status":"$context.status","responseLength":"$context.responseLength","integrationLatency":"$context.integrationLatency"}'
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref CorsAllowOrigin
+        AllowHeaders:
+          - Authorization
+          - Content-Type
+          - Idempotency-Key
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+      Auth:
+        DefaultAuthorizer: AtithiSatkaarCognitoJwt
+        Authorizers:
+          AtithiSatkaarCognitoJwt:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${AtithiSatkaarUserPool}"
+              audience:
+                - !Ref AtithiSatkaarUserPoolClient
+
+  AtithiSatkaarApiLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AWS::StackName}-api"
+      RetentionInDays: 14
+
+  AtithiSatkaarApiFunction:
+    Type: AWS::Serverless::Function
+    Metadata:
+      DockerTag: python3.12-v1
+      DockerContext: ../backend
+      Dockerfile: Dockerfile
+    Properties:
+      FunctionName: !Sub "${AWS::StackName}-api"
+      PackageType: Image
+      Architectures:
+        - x86_64
+      ReservedConcurrentExecutions: 10
+      LoggingConfig:
+        LogFormat: JSON
+        ApplicationLogLevel: INFO
+        SystemLogLevel: INFO
+        LogGroup: !Ref AtithiSatkaarApiLogGroup
+      Environment:
+        Variables:
+          STORAGE_BACKEND: dynamodb
+          DYNAMODB_TABLE_NAME: !Ref AtithiSatkaarStateTable
+          AUTH_MODE: cognito
+          COGNITO_USER_POOL_ID: !Ref AtithiSatkaarUserPool
+          COGNITO_APP_CLIENT_ID: !Ref AtithiSatkaarUserPoolClient
+          SOLVER_BUDGET_SECONDS: "20"
+          CORS_ALLOW_ORIGINS: !Ref CorsAllowOrigin
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Sid: LeastPrivilegeDynamoDBStateAccess
+              Effect: Allow
+              Action:
+                - dynamodb:GetItem
+                - dynamodb:PutItem
+                - dynamodb:Query
+              Resource:
+                - !GetAtt AtithiSatkaarStateTable.Arn
+            - Sid: LeastPrivilegeCloudWatchLogs
+              Effect: Allow
+              Action:
+                - logs:CreateLogStream
+                - logs:PutLogEvents
+              Resource:
+                - !GetAtt AtithiSatkaarApiLogGroup.Arn
+      Events:
+        RootHealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AtithiSatkaarHttpApi
+            Path: /health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AtithiSatkaarHttpApi
+            Path: /api/health
+            Method: GET
+            Auth:
+              Authorizer: NONE
+        JudgeDemoAuth:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AtithiSatkaarHttpApi
+            Path: /api/auth/judge-demo
+            Method: POST
+            Auth:
+              Authorizer: NONE
+        ApiProxy:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref AtithiSatkaarHttpApi
+            Path: /api/{proxy+}
+            Method: ANY
+
+  AtithiSatkaarDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub "${AWS::StackName}-observability"
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [ "AWS/Lambda", "Duration", "FunctionName", "${AWS::StackName}-api", { "stat": "p95" } ],
+                  [ ".", "Errors", ".", ".", { "stat": "Sum" } ],
+                  [ ".", "Invocations", ".", ".", { "stat": "Sum" } ]
+                ],
+                "region": "${AWS::Region}",
+                "title": "ATITHI-SATKAAR Solver Lambda Latency & Errors"
+              }
+            },
+            {
+              "type": "metric",
+              "x": 12,
+              "y": 0,
+              "width": 12,
+              "height": 6,
+              "properties": {
+                "metrics": [
+                  [ "AWS/ApiGateway", "Count", "ApiId", "${AtithiSatkaarHttpApi}" ],
+                  [ ".", "5xx", ".", "." ],
+                  [ ".", "4xx", ".", "." ]
+                ],
+                "region": "${AWS::Region}",
+                "title": "ATITHI-SATKAAR HTTP API Requests"
+              }
+            }
+          ]
+        }
+
+Outputs:
+  HttpApiUrl:
+    Description: API Gateway HTTP API endpoint URL
+    Value: !Sub "https://${AtithiSatkaarHttpApi}.execute-api.${AWS::Region}.amazonaws.com/prod"
+  DynamoDBTableName:
+    Description: DynamoDB event state table
+    Value: !Ref AtithiSatkaarStateTable
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref AtithiSatkaarUserPool
+  CognitoAppClientId:
+    Description: Cognito Web App Client ID
+    Value: !Ref AtithiSatkaarUserPoolClient
+  CognitoDomain:
+    Description: Cognito Hosted UI domain
+    Value: !Sub "${AWS::StackName}-${AWS::AccountId}.auth.${AWS::Region}.amazoncognito.com"

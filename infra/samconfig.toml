@@ -1,0 +1,13 @@
+version = 0.1
+
+[default.global.parameters]
+stack_name = "atithi-satkaar"
+
+[default.build.parameters]
+use_container = true
+
+[default.deploy.parameters]
+stack_name = "atithi-satkaar"
+resolve_image_repos = true
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true
