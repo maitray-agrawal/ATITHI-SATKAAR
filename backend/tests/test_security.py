@@ -296,3 +296,48 @@ def test_checkin_and_unlock_reject_stale_expected_version(tmp_path: Path) -> Non
     )
     assert ok_unlock.status_code == 200
     assert ok_unlock.json()["plan_version"] == 1
+
+
+def test_input_path_bounds_cors_and_sam_judge_throttling(tmp_path: Path) -> None:
+    import app.config as cfg_mod
+
+    client, _ = _make_client(tmp_path)
+    headers = _auth_headers("user-bounds")
+
+    # 1. Invalid path/query parameters rejected with 422
+    assert client.get("/api/plans/versions/0", headers=headers).status_code == 422
+    assert client.post("/api/demo/seed?seed=-5", headers=headers).status_code == 422
+    assert (
+        client.post(
+            "/api/guests/bad$id/unlock",
+            headers=headers,
+            json={"reason": "test"},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.patch(
+            "/api/tables/bad.table/accessibility",
+            headers=headers,
+            json={"accessible_seat_count": 1},
+        ).status_code
+        == 422
+    )
+
+    # 2. CORS never allows wildcard * or disallowed origins
+    assert "*" not in cfg_mod.settings.cors_allow_origins
+    disallowed = client.get(
+        "/health",
+        headers={"Origin": "https://evil.example.com"},
+    )
+    assert disallowed.status_code == 200
+    assert "access-control-allow-origin" not in {
+        k.lower(): v for k, v in disallowed.headers.items()
+    }
+
+    # 3. SAM template enforces tighter throttling on POST /api/auth/judge-demo
+    tpl_path = Path(__file__).resolve().parents[2] / "infra" / "template.yaml"
+    tpl_text = tpl_path.read_text(encoding="utf-8")
+    assert '"POST /api/auth/judge-demo":' in tpl_text
+    assert "ThrottlingBurstLimit: 5" in tpl_text
+    assert "ThrottlingRateLimit: 2" in tpl_text

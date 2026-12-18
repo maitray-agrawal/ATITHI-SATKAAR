@@ -14,6 +14,7 @@ from .models import (
     EventInput,
     FlaggedWarmthGuest,
     Guest,
+    InputValidationError,
     SolveMetrics,
     SolveMode,
     SolveResult,
@@ -1091,7 +1092,7 @@ def evaluate_cost_of_yes(
 
     try:
         validate_event_input(dry_event)
-    except Exception as exc:
+    except InputValidationError as exc:
         dummy = _rejected_result(
             mode="repair",
             overall_status="INFEASIBLE",
@@ -1111,6 +1112,30 @@ def evaluate_cost_of_yes(
             cold_warmth_after=cold_before,
             warmth_impact_delta=0,
             blocking_constraints=[str(exc)],
+            flagged_locked_warmth_guests=[],
+            solve_result=dummy,
+        )
+    except Exception:
+        safe_msg = "Proposed update could not be validated."
+        dummy = _rejected_result(
+            mode="repair",
+            overall_status="INFEASIBLE",
+            start_ts=time.perf_counter(),
+            budget_seconds=budget_seconds,
+            stages=[],
+            guests=event.guests,
+            diagnostics=[safe_msg],
+        )
+        return CostOfYesResult(
+            fits=False,
+            overall_status="INFEASIBLE",
+            proposed_family_id=proposed_guests[0].family_id if proposed_guests else "",
+            proposed_guest_count=len(proposed_guests),
+            existing_guests_moved=0,
+            cold_warmth_before=cold_before,
+            cold_warmth_after=cold_before,
+            warmth_impact_delta=0,
+            blocking_constraints=[safe_msg],
             flagged_locked_warmth_guests=[],
             solve_result=dummy,
         )

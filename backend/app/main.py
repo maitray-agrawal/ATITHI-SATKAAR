@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Path, Query, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from mangum import Mangum
@@ -321,7 +321,7 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.get("/api/plans/versions/{version}", response_model=EventState)
     def get_plan_version(
-        version: int,
+        version: int = Path(..., ge=1, le=1_000_000),
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
@@ -334,7 +334,7 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.post("/api/reset", response_model=EventState)
     def reset_state(
-        seed: int = 2026,
+        seed: int = Query(default=2026, ge=0, le=2_147_483_647),
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
@@ -345,7 +345,7 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.post("/api/demo/seed", response_model=SolveResponse)
     def seed_demo_wedding(
-        seed: int = 2026,
+        seed: int = Query(default=2026, ge=0, le=2_147_483_647),
         event_id: str | None = Query(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
         caller: CallerIdentity = Depends(get_caller_identity),
@@ -696,7 +696,7 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.post("/api/guests/{guest_id}/cancel", response_model=EventState)
     def cancel_guest(
-        guest_id: str,
+        guest_id: str = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
         payload: CancelGuestRequest = CancelGuestRequest(),
         event_id: str | None = Query(default=None),
         idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -817,8 +817,8 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.patch("/api/guests/{guest_id}/state", response_model=EventState)
     def update_guest_state(
-        guest_id: str,
-        payload: GuestStateUpdateRequest,
+        guest_id: str = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+        payload: GuestStateUpdateRequest = ...,
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
@@ -860,8 +860,8 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.post("/api/guests/{guest_id}/unlock", response_model=EventState)
     def unlock_single_guest(
-        guest_id: str,
-        payload: UnlockGuestRequest,
+        guest_id: str = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+        payload: UnlockGuestRequest = ...,
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
@@ -905,8 +905,8 @@ def create_app(store: StateStore | None = None) -> FastAPI:
 
     @app.patch("/api/tables/{table_id}/accessibility", response_model=EventState)
     def update_table_accessibility(
-        table_id: str,
-        payload: TableAccessibilityUpdateRequest,
+        table_id: str = Path(..., min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"),
+        payload: TableAccessibilityUpdateRequest = ...,
         event_id: str | None = Query(default=None),
         caller: CallerIdentity = Depends(get_caller_identity),
     ) -> EventState:
