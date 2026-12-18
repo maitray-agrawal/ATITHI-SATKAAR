@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseJwtClaims, sessionFromToken } from "./auth/cognito";
+import { ANIMATION_DURATION_MS, buildFloorAnimationState } from "./utils/animation";
 import { buildUsherRunSheet } from "./utils/usherRunSheet";
 import type { Table } from "./types/domain";
 
@@ -81,5 +82,48 @@ describe("ATITHI-SATKAAR Usher Run Sheet USP", () => {
 
   it("returns empty run sheet when nobody moved", () => {
     expect(buildUsherRunSheet([], tables, { A: true, B: true }, {})).toEqual([]);
+  });
+});
+
+describe("ATITHI-SATKAAR Floor Animations (Phase 5)", () => {
+  it("groups moved family glides under 3s and handles zone failure without moves", () => {
+    expect(ANIMATION_DURATION_MS).toBeLessThan(3000);
+    const anim = buildFloorAnimationState("A", [
+      {
+        guest_id: "G001",
+        guest_name: "Asha",
+        family_id: "FAM-01",
+        from_table: "T01",
+        from_seat: 1,
+        to_table: "T11",
+        to_seat: 1,
+      },
+      {
+        guest_id: "G002",
+        guest_name: "Rohan",
+        family_id: "FAM-01",
+        from_table: "T01",
+        from_seat: 2,
+        to_table: "T11",
+        to_seat: 2,
+      },
+      {
+        guest_id: "G003",
+        guest_name: "SeatAdjust",
+        family_id: "FAM-02",
+        from_table: "T11",
+        from_seat: 4,
+        to_table: "T11",
+        to_seat: 5,
+      },
+    ]);
+    expect(anim).not.toBeNull();
+    expect(anim?.durationMs).toBeLessThan(3000);
+    expect(anim?.failedZone).toBe("A");
+    expect(anim?.moves).toHaveLength(1);
+    expect(anim?.moves[0].familyId).toBe("FAM-01");
+    expect(anim?.moves[0].guestCount).toBe(2);
+
+    expect(buildFloorAnimationState(null, [])).toBeNull();
   });
 });

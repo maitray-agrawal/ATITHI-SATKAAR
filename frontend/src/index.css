@@ -715,3 +715,179 @@ select {
   font-size: 0.8rem;
   color: var(--charcoal);
 }
+
+/* Phase 5: Under-3s CSS + SVG floor resilience animations */
+.floor-map-card {
+  position: relative;
+}
+
+.zone-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.svg-snowflake {
+  color: #2f5d80;
+  flex-shrink: 0;
+}
+
+.svg-snowflake-anim {
+  animation: snowflakeFreeze 2.2s ease-out 1;
+}
+
+.zone-cold-transition {
+  border-radius: 10px;
+  animation: zoneCoolFade 2.2s ease-out 1;
+}
+
+.tile-warm {
+  box-shadow: 0 0 8px rgba(183, 121, 31, 0.22);
+}
+
+.tile-warm-glow {
+  animation: warmTableGlow 2.4s ease-in-out 1;
+}
+
+.tile-turning-cold {
+  animation: tileFreezePulse 1.8s ease-out 1;
+}
+
+.tile-glide-from {
+  outline: 2px dashed #5c5550;
+}
+
+.tile-glide-to {
+  box-shadow: 0 0 0 2px var(--gold), 0 0 14px rgba(183, 121, 31, 0.45);
+}
+
+.lock-pulse {
+  border-color: var(--burgundy);
+  background: var(--burgundy-soft);
+  color: var(--burgundy);
+  font-weight: 700;
+  animation: lockPulseAnim 1.2s ease-in-out 2;
+}
+
+.glide-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.glide-arc {
+  fill: none;
+  stroke: #6b1d2f;
+  stroke-width: 2.2;
+  stroke-dasharray: 6 4;
+  opacity: 0.85;
+  animation: routeDraw 1.6s ease-out forwards;
+}
+
+.glide-token {
+  animation: familyGlide 1.8s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes snowflakeFreeze {
+  0% {
+    transform: scale(0.6) rotate(0deg);
+    opacity: 0.3;
+  }
+  45% {
+    transform: scale(1.2) rotate(120deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(180deg);
+    opacity: 1;
+  }
+}
+
+@keyframes zoneCoolFade {
+  0% {
+    background-color: rgba(253, 244, 220, 0.85);
+  }
+  100% {
+    background-color: rgba(215, 232, 245, 0.3);
+  }
+}
+
+@keyframes tileFreezePulse {
+  0% {
+    background-color: #fdf4dc;
+    border-color: #e5c678;
+  }
+  50% {
+    background-color: #e4eff7;
+    border-color: #5b87a8;
+  }
+  100% {
+    background-color: var(--ivory-muted);
+    border-color: var(--border);
+  }
+}
+
+@keyframes warmTableGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 8px rgba(183, 121, 31, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 18px rgba(183, 121, 31, 0.62);
+  }
+}
+
+@keyframes lockPulseAnim {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(107, 29, 47, 0.35);
+  }
+  50% {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 5px rgba(107, 29, 47, 0);
+  }
+}
+
+@keyframes routeDraw {
+  from {
+    stroke-dashoffset: 36;
+    opacity: 0.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 0.9;
+  }
+}
+
+@keyframes familyGlide {
+  from {
+    transform: translate(var(--glide-dx, 0px), var(--glide-dy, 0px));
+    opacity: 0.95;
+  }
+  to {
+    transform: translate(0px, 0px);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .svg-snowflake-anim,
+  .zone-cold-transition,
+  .tile-warm-glow,
+  .tile-turning-cold,
+  .lock-pulse,
+  .glide-arc,
+  .glide-token {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .glide-overlay {
+    display: none;
+  }
+}

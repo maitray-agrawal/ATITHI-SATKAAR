@@ -19,7 +19,13 @@ import type {
   GuestState,
   HealthResponse,
   LateFamilyInput,
+  MovedGuestDelta,
 } from "./types/domain";
+import {
+  ANIMATION_DURATION_MS,
+  buildFloorAnimationState,
+  type FloorAnimationState,
+} from "./utils/animation";
 
 export function App() {
   const [session, setSession] = useState<AuthSession>(() =>
@@ -45,6 +51,29 @@ export function App() {
   const [loadingLabel, setLoadingLabel] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [floorAnimation, setFloorAnimation] = useState<FloorAnimationState | null>(null);
+
+  const triggerFloorAnimation = useCallback(
+    (failedZone: "A" | "B" | null, movedDetails: MovedGuestDelta[]) => {
+      if (
+        typeof window !== "undefined" &&
+        window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+      ) {
+        return;
+      }
+      const next = buildFloorAnimationState(failedZone, movedDetails);
+      setFloorAnimation(next);
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!floorAnimation) return;
+    const timer = window.setTimeout(() => {
+      setFloorAnimation(null);
+    }, Math.min(2800, ANIMATION_DURATION_MS));
+    return () => window.clearTimeout(timer);
+  }, [floorAnimation]);
 
   const runAction = useCallback(async (label: string, fn: () => Promise<void>) => {
     setBusy(true);
@@ -127,6 +156,7 @@ export function App() {
       setEventState(resp.state);
       setPendingProposal(null);
       if (resp.result.accepted) {
+        triggerFloorAnimation(failZone, resp.result.moved_details || []);
         setInfoMsg(
           `Heater Zone ${failZone} failed → Repair ${resp.result.overall_status}: ${
             resp.result.metrics?.moved_guests ?? 0
@@ -175,6 +205,7 @@ export function App() {
       setEventState(resp.state);
       setPendingProposal(null);
       setShowLateForm(false);
+      triggerFloorAnimation(null, resp.result.moved_details || []);
       setInfoMsg(
         `Approved ${pendingProposal.input.family_id} → committed Plan v${resp.state.plan_version}.`
       );
@@ -195,6 +226,7 @@ export function App() {
       const resp = await api.undoPlan(session, eventState?.plan_version);
       setEventState(resp.state);
       setPendingProposal(null);
+      triggerFloorAnimation(null, resp.result.moved_details || []);
       setInfoMsg(
         `Restored v${resp.restored_from_version} → committed v${resp.state.plan_version} (respected ${resp.respected_locked_guest_ids.length} locks).`
       );
@@ -514,6 +546,8 @@ export function App() {
               guests={eventState.guests}
               heaterZonesWorking={eventState.heater_zones_working}
               selectedTableId={selectedTableId}
+              floorAnimation={floorAnimation}
+              onSkipAnimation={() => setFloorAnimation(null)}
               onSelectTable={setSelectedTableId}
             />
             <TableInspector
