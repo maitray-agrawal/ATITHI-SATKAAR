@@ -497,6 +497,9 @@ export function App() {
           <BeforeAfterPanel
             pendingProposal={pendingProposal}
             lastSolve={eventState.last_solve}
+            tables={eventState.tables}
+            heaterZonesWorking={eventState.heater_zones_working}
+            placementReasons={eventState.placement_reasons || {}}
             planVersion={eventState.plan_version}
             activeGuestCount={summary.active}
             busy={busy}

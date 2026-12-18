@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useMemo, useState } from "react";
 import type {
   CostOfYesResponse,
   LateFamilyInput,
   SolveResult,
+  Table,
 } from "../types/domain";
+import { buildUsherRunSheet } from "../utils/usherRunSheet";
 
 interface Props {
   pendingProposal: {
@@ -11,6 +13,9 @@ interface Props {
     preview: CostOfYesResponse;
   } | null;
   lastSolve: SolveResult | null;
+  tables: Table[];
+  heaterZonesWorking: { A: boolean; B: boolean };
+  placementReasons: Record<string, string[]>;
   planVersion: number;
   activeGuestCount: number;
   busy: boolean;
@@ -22,6 +27,9 @@ interface Props {
 export const BeforeAfterPanel: React.FC<Props> = ({
   pendingProposal,
   lastSolve,
+  tables,
+  heaterZonesWorking,
+  placementReasons,
   planVersion,
   activeGuestCount,
   busy,
@@ -29,6 +37,7 @@ export const BeforeAfterPanel: React.FC<Props> = ({
   onReject,
   onUndo,
 }) => {
+  const [copiedId, setCopiedId] = useState<string | null>(null);
   const isProposal = pendingProposal !== null;
   const preview = pendingProposal?.preview;
 
@@ -53,6 +62,37 @@ export const BeforeAfterPanel: React.FC<Props> = ({
   const movedDetails = isProposal
     ? preview!.moved_details
     : lastSolve?.moved_details || [];
+
+  const runSheetRows = useMemo(
+    () =>
+      isProposal
+        ? []
+        : buildUsherRunSheet(movedDetails, tables, heaterZonesWorking, placementReasons),
+    [isProposal, movedDetails, tables, heaterZonesWorking, placementReasons]
+  );
+
+  const handleCopy = async (id: string, text: string) => {
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopiedId(id);
+      window.setTimeout(() => {
+        setCopiedId((prev) => (prev === id ? null : prev));
+      }, 1800);
+    } catch {
+      // Ignore clipboard permission denials cleanly
+    }
+  };
 
   return (
     <section className="card before-after-card" aria-label="Before and After Plan Comparison">
@@ -162,6 +202,81 @@ export const BeforeAfterPanel: React.FC<Props> = ({
             )
             .join(" • ")}
           {movedDetails.length > 10 && ` (+${movedDetails.length - 10} more)`}
+        </div>
+      )}
+
+      {runSheetRows.length > 0 && (
+        <div className="usher-run-sheet" aria-label="Usher Run Sheet for Moved Families">
+          <div className="usher-sheet-header">
+            <div>
+              <h3>Usher Run Sheet ({runSheetRows.length} moved {runSheetRows.length === 1 ? "family" : "families"})</h3>
+              <span className="muted">
+                Fixed bilingual templates built from live solver placements &amp; reasons (copy to brief ushers — no AI, no auto-send)
+              </span>
+            </div>
+            <button
+              type="button"
+              className="btn-xs btn-xs-burgundy-outline"
+              onClick={() =>
+                handleCopy(
+                  "all-ushers",
+                  runSheetRows
+                    .map((r) => `${r.englishMessage}\n${r.hindiMessage}`)
+                    .join("\n\n")
+                )
+              }
+            >
+              {copiedId === "all-ushers" ? "✓ Copied All" : "📋 Copy Full Run Sheet"}
+            </button>
+          </div>
+
+          <div className="usher-rows-list">
+            {runSheetRows.map((row) => (
+              <article key={row.key} className="usher-row-card">
+                <div className="usher-row-meta">
+                  <strong>
+                    {row.familyId} ({row.guestCount} {row.guestCount === 1 ? "guest" : "guests"})
+                  </strong>
+                  <span className="usher-route">
+                    <span>From: <strong>{row.fromTableLabel}</strong></span>
+                    <span aria-hidden="true">→</span>
+                    <span>To: <strong>{row.toTableLabel}</strong> ({row.seatSummary})</span>
+                  </span>
+                </div>
+                <div className="usher-reason">
+                  <strong>Reason:</strong> {row.reason}
+                </div>
+                <div className="usher-messages">
+                  <div className="usher-msg-box">
+                    <div className="usher-msg-top">
+                      <span className="badge badge-gold">English</span>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() => handleCopy(`${row.key}-en`, row.englishMessage)}
+                      >
+                        {copiedId === `${row.key}-en` ? "✓ Copied EN" : "Copy EN"}
+                      </button>
+                    </div>
+                    <p>{row.englishMessage}</p>
+                  </div>
+                  <div className="usher-msg-box">
+                    <div className="usher-msg-top">
+                      <span className="badge badge-charcoal">हिन्दी</span>
+                      <button
+                        type="button"
+                        className="btn-xs"
+                        onClick={() => handleCopy(`${row.key}-hi`, row.hindiMessage)}
+                      >
+                        {copiedId === `${row.key}-hi` ? "✓ कॉपी हुआ" : "Copy HI"}
+                      </button>
+                    </div>
+                    <p>{row.hindiMessage}</p>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         </div>
       )}
 

@@ -42,6 +42,11 @@ Repair: (1) fewest warmth-needing guests at cold tables,
   (3) fewest preference penalties.
 Any unlocked block may move if a swap needs it.
 
+USP: USHER RUN SHEET
+For each moved family show from table, to table, reason, and a
+short English and Hindi message with a copy button. Use fixed
+templates and real solver output. No AI, no sending, no PDF.
+
 RULES
 Total solver budget 20 s. Report status for every stage:
 OPTIMAL, FEASIBLE, INFEASIBLE or UNKNOWN.

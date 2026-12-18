@@ -628,3 +628,90 @@ select {
 .pad-sm {
   padding: 8px 0 0;
 }
+
+.usher-run-sheet {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--border);
+}
+
+.usher-sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.usher-sheet-header h3 {
+  margin: 0 0 2px;
+  font-size: 0.96rem;
+  color: var(--burgundy);
+}
+
+.usher-rows-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.usher-row-card {
+  background: var(--ivory);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--burgundy);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.usher-row-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.usher-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.84rem;
+}
+
+.usher-reason {
+  font-size: 0.82rem;
+  color: var(--charcoal-muted);
+  margin-bottom: 8px;
+}
+
+.usher-messages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.usher-msg-box {
+  background: var(--ivory-card);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.usher-msg-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 5px;
+}
+
+.usher-msg-box p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--charcoal);
+}
